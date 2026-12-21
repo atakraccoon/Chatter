@@ -60,4 +60,4 @@ When infraTAK invokes the build, the same requirement applies to the process tha
 
 ## 4. Current functional limit
 
-This build includes the Chatter CloudTAK menu and sign-in/status screen. It does not provide regular MeshRelay authentication or audio: the authenticated browser transport described in `server/SESSION-CONTRACT.md` is not implemented yet. Successful CloudTAK compilation confirms plugin packaging only, not MeshRelay connectivity.
+This CloudTAK build includes the Chatter menu and sign-in/status screen. Deploy the separate gateway in `gateway/` and proxy `/chatter/ws` from the CloudTAK HTTPS origin before sign-in can work. The current gateway slice verifies credentials only; it does not maintain a live MeshRelay voice session or relay channels, audio, or PTT. A successful CloudTAK build confirms plugin packaging only.

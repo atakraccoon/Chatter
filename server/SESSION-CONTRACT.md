@@ -1,6 +1,6 @@
 # MeshRelay regular-client sign-in and browser transport
 
-This is a design contract, not an installed endpoint or working client. It follows the user's chosen model: CloudTAK Chatter asks the user to sign in again with a MeshRelay phone account. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization.
+This is the contract for Chatter's separate MeshRelay phone-account login. The first gateway slice is implemented under `gateway/`: it accepts a one-time browser sign-in and verifies the MeshRelay MRS1 proof. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization. The gateway does not yet keep a voice session open or carry audio.
 
 ## Authentication facts
 
@@ -9,24 +9,21 @@ This is a design contract, not an installed endpoint or working client. It follo
 - MeshRelay's `/ws/guest` browser flow is a separate event-scoped guest protocol. It is not an authenticated username/password endpoint.
 - The directory sync creates MeshRelay phone accounts without passwords. Password changes are refused while an account is directory-managed. A password-login pilot needs a locally managed MeshRelay phone account with a password, unless the account model changes.
 
-## Proposed sign-in flow
+## Sign-in flow
 
 1. The Voice panel asks for MeshRelay agency, username, and password. The MeshRelay server address is the configured deployment endpoint.
-2. The browser connects over TLS to the selected browser-compatible voice transport. The password is used for sign-in only and is cleared from UI state after the attempt. It is never written to local storage, logs, or source.
-3. The authenticated transport verifies the account through the MeshRelay regular-client authentication path and returns the allowed channels and a short-lived browser session.
-4. The browser uses that session for audio, channel selection, and PTT. MeshRelayServer remains authoritative for the account, channel permissions, and talk floor.
-5. On sign-out, expiry, disconnect, or account rejection, the browser session is discarded and the user must sign in again.
+2. The browser connects to same-origin `/chatter/ws` over WSS and sends one login message. The password is cleared from Vue state after the send and is never written to browser storage or application logs.
+3. The gateway checks the exact `Origin`, validates the configured pinned MeshRelay server identity, and performs MRS1 password sign-in over UDP.
+4. The gateway returns only a verified/rejected result and closes the UDP socket. It does not issue a reusable bearer token.
+5. A later voice-session implementation must maintain the MRS1 session and enforce MeshRelay's channel and floor authorization while relaying audio.
 
-## Browser transport decision still required
+## Browser transport decision
 
 The v4.20 server documentation describes MRS1 on UDP for regular clients and `/ws/guest` for guest browsers. It does not document authenticated regular-client sign-in over WebSocket. A web browser cannot open a raw UDP socket, so the browser cannot directly implement the documented phone transport.
 
-Choose one implementation before wiring the login form:
+The project selected a **voice gateway** to avoid changing MeshRelayServer. The implemented first slice handles the regular MRS1 login proof only. It accepts the configured CloudTAK origin over WSS, requires a pinned MeshRelay server key, and sends no guest-event code or dashboard credential.
 
-- **MeshRelayServer browser-client extension:** add an authenticated browser transport to MeshRelayServer and verify the entered phone credentials with the normal account rules; or
-- **Voice gateway:** accept a secure browser connection, act as a regular MRS1 client to MeshRelayServer using the submitted credentials, and relay authorized audio/control traffic.
-
-Either path must keep MeshRelay account permissions and floor control authoritative, avoid admin credentials, and prevent credentials from being retained after sign-in. The tested `/ws/guest` endpoint does not satisfy this contract.
+The next gateway slice must maintain the MRS1 session and implement approved channel, audio, and floor messages. MeshRelay account permissions and floor control must remain authoritative. The tested `/ws/guest` endpoint does not satisfy this contract.
 
 ## Account provisioning blocker
 

@@ -18,7 +18,7 @@ Add push-to-talk voice to CloudTAK using the MeshRelayServer already included in
 - MeshRelay directory sync is working for users created in TAK Portal. One unlinked agency notice for infrastructure/web-admin/Authentik accounts is known and intentionally out of scope; do not troubleshoot it as part of this project.
 - MeshRelay browser guest events are confirmed working end to end, including browser PTT. This proves the guest transport only; it is not regular account sign-in.
 - CloudTAK first setup used a TAK Server username and password. CloudTAK OIDC is not enabled and is not a dependency for this Voice project.
-- The current plugin is an early UI/session scaffold. It does not send audio, connect to MeshRelayServer, or install an API route.
+- Chatter now has a separate gateway slice that verifies a regular MeshRelay phone password through MRS1. It does not maintain a voice session, send audio, or implement channel/PTT control.
 
 ## MeshRelay login and browser transport
 
@@ -26,17 +26,17 @@ The regular MeshRelay client signs in with a phone account's agency, username, a
 
 The deployed browser guest flow uses `/guest#<event-code>` and `/ws/guest`. It asks for an event code and display name, gives access only to event channels, and does not authenticate a phone account. It also cannot be embedded by CloudTAK. Keep it as a verified transport smoke test, not the production login.
 
-There are two implementation constraints to resolve:
+Current implementation constraints:
 
 1. **The directory-synced accounts currently have no password.** MeshRelay's Authentik/TAK Portal sync creates phone accounts with no password, and the server refuses to set a password on a directory-managed account. Those accounts can be enrolled by one-time QR/device key, but they cannot use the requested username/password login as currently provisioned. The initial password-login pilot therefore needs a locally managed MeshRelay phone account with a password, or a different account-provisioning decision.
-2. **A browser cannot connect to the regular UDP client endpoint.** MeshRelayServer documents the authenticated phone protocol over UDP and the separate guest-only browser WebSocket. The Voice plugin needs an authenticated browser transport or a small gateway that accepts the plugin's secure browser connection and speaks the regular MRS1 client protocol to MeshRelayServer. MeshRelay v4.20 does not document such an authenticated browser endpoint today.
+2. **A browser cannot connect to the regular UDP client endpoint.** MeshRelayServer documents the authenticated phone protocol over UDP and the separate guest-only browser WebSocket. Chatter now uses a sidecar gateway for the regular MRS1 password proof. The remaining work is to keep the secure MeshRelay session alive and implement channel, audio, and PTT relay.
 
-The plugin must show a separate MeshRelay sign-in and must not use a dashboard session, guest event code, auto-authorization, or CloudTAK OIDC as voice credentials. The MeshRelay password must not be saved to browser storage, logs, or source; the eventual gateway/client design must define how it is handled only for sign-in and cleared afterward.
+The plugin uses a separate MeshRelay sign-in and does not use a dashboard session, guest event code, auto-authorization, or CloudTAK OIDC as voice credentials. The browser clears the password field after sending. The gateway does not persist or log credentials and requires the configured MeshRelay server fingerprint.
 
 ## First release scope
 
-- Add a CloudTAK Voice screen with MeshRelay agency, username, and password sign-in fields, channel/status information, and hold-to-talk controls.
-- Authenticate as a regular MeshRelay phone client, then connect through the browser-compatible voice transport selected for the implementation.
+- Keep the CloudTAK Chatter screen with MeshRelay agency, username, and password sign-in fields.
+- Maintain an authenticated regular MeshRelay phone session through the gateway; then add channel/status information and hold-to-talk controls.
 - Handle microphone permission, connect/reconnect, PTT press/release, busy/floor state, and disconnect cleanup.
 - Let MeshRelayServer enforce account status, channel permissions, and one-talker floor control.
 - Do not depend on CloudTAK OIDC, dashboard OIDC, or automatic identity bridging.
@@ -45,26 +45,26 @@ The plugin must show a separate MeshRelay sign-in and must not use a dashboard s
 ## Work sequence
 
 1. Set up a pilot MeshRelay phone account with a password, or choose another provisioning model. Current TAK Portal directory-synced accounts cannot authenticate with a password.
-2. Choose the browser transport: add a supported authenticated browser client path to MeshRelayServer, or build a gateway that performs the regular MRS1 UDP client sign-in and relays voice to the browser.
-3. Implement the plugin's separate MeshRelay credential form and connect/reconnect lifecycle. Do not persist the password.
+2. Extend the Chatter gateway to maintain the regular MRS1 session and relay approved MeshRelay packets over WSS.
+3. Add channel roster, audio, floor control, connect/reconnect, and disconnect behavior. Do not persist the password.
 4. Package the plugin and any private server-side changes for the InfraTAK-managed build. Verify how that build retrieves a private GitHub repo before deployment, then document update/reapplication steps.
 
 ## Open decisions
 
 - Whether the first pilot can use a locally managed MeshRelay phone account with a password, separate from the directory-synced TAK Portal accounts.
-- Whether the browser-compatible authenticated transport belongs in MeshRelayServer or in a sidecar gateway.
-- How to securely pass credentials from the plugin to that transport without retaining them after sign-in.
+- How the gateway will maintain MRS1 sessions and map allowed channels into Chatter.
 - Which MeshRelay channels should be visible to each account, and which accounts may transmit.
 - Exact browser/mobile support requirements, including background behavior on mobile.
 
 ## Current plugin scaffold
 
 - `index.ts`: CloudTAK plugin menu and route entry, at the repository root for build-time plugin discovery.
-- `lib/VoicePanel.vue`: regular MeshRelay agency, username, and password sign-in/status screen. Controls are disabled until the authenticated browser transport exists.
+- `lib/VoicePanel.vue`: regular MeshRelay agency, username, and password form; it reports verified credentials but no voice session yet.
+- `gateway/`: MRS1 authentication-only WebSocket gateway with a pinned server fingerprint.
 - `BUILD.md`: CloudTAK rebuild instructions and private GitHub access checks.
-- `server/SESSION-CONTRACT.md`: proposed regular-client login and browser-transport requirements; no endpoint is installed.
+- `server/SESSION-CONTRACT.md`: login/transport contract and current gateway behavior.
 
-No audio path, authenticated browser transport, login route, or production session issuer is implemented yet.
+No live voice session, channel listing, audio path, or PTT controls are implemented yet. The gateway's `/chatter/ws` login endpoint must be deployed behind the CloudTAK HTTPS origin before the enabled form can authenticate.
 
 ## References
 

@@ -1,3 +1,124 @@
+<script setup lang='ts'>
+import { computed, onBeforeUnmount, ref } from 'vue';
+
+type GatewayMessage = {
+    type?: string;
+    message?: string;
+    voiceAvailable?: boolean;
+};
+
+const agency = ref('');
+const username = ref('');
+const password = ref('');
+const busy = ref(false);
+const authenticated = ref(false);
+const status = ref('Enter your regular MeshRelay phone-account credentials.');
+let socket: WebSocket | undefined;
+
+const canSignIn = computed(() => !busy.value && !authenticated.value);
+
+function gatewayUrl(): string {
+    const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${scheme}//${window.location.host}/chatter/ws`;
+}
+
+function signIn(): void {
+    if (!canSignIn.value) return;
+    const enteredAgency = agency.value;
+    const enteredUsername = username.value;
+    let transientPassword = password.value;
+    if (!enteredAgency.trim() || !enteredUsername.trim() || !transientPassword) {
+        status.value = 'Enter your MeshRelay agency, username, and password.';
+        return;
+    }
+
+    password.value = '';
+    busy.value = true;
+    authenticated.value = false;
+    status.value = 'Checking your MeshRelay account…';
+
+    try {
+        socket = new WebSocket(gatewayUrl());
+    } catch {
+        transientPassword = '';
+        busy.value = false;
+        status.value = 'Could not open the Chatter sign-in connection.';
+        return;
+    }
+
+    socket.addEventListener('open', () => {
+        const currentSocket = socket;
+        if (!currentSocket || currentSocket.readyState !== WebSocket.OPEN) {
+            transientPassword = '';
+            busy.value = false;
+            status.value = 'Chatter sign-in connection closed before login.';
+            return;
+        }
+        currentSocket.send(JSON.stringify({
+            type: 'login',
+            agency: enteredAgency,
+            username: enteredUsername,
+            password: transientPassword
+        }));
+        transientPassword = '';
+    }, { once: true });
+
+    socket.addEventListener('message', (event: MessageEvent<string>) => {
+        let reply: GatewayMessage;
+        try {
+            reply = JSON.parse(event.data) as GatewayMessage;
+        } catch {
+            status.value = 'Chatter returned an unreadable sign-in response.';
+            busy.value = false;
+            socket?.close();
+            return;
+        }
+
+        if (reply.type === 'authenticated') {
+            authenticated.value = true;
+            busy.value = false;
+            status.value = reply.voiceAvailable
+                ? 'MeshRelay account authenticated.'
+                : 'MeshRelay account verified. Voice controls are the next development step.';
+        } else {
+            busy.value = false;
+            authenticated.value = false;
+            status.value = reply.message || 'MeshRelay sign-in failed.';
+        }
+    });
+
+    socket.addEventListener('error', () => {
+        transientPassword = '';
+        if (!authenticated.value) {
+            busy.value = false;
+            status.value = 'Chatter sign-in transport is unavailable. Check the gateway and HTTPS proxy.';
+        }
+    });
+
+    socket.addEventListener('close', () => {
+        transientPassword = '';
+        busy.value = false;
+        if (!authenticated.value && status.value === 'Checking your MeshRelay account…') {
+            status.value = 'Chatter closed the sign-in connection before returning a result.';
+        }
+    });
+}
+
+function clearState(): void {
+    password.value = '';
+    authenticated.value = false;
+    busy.value = false;
+    socket?.close();
+    socket = undefined;
+    status.value = 'Signed out. Enter your regular MeshRelay phone-account credentials.';
+}
+
+onBeforeUnmount(() => {
+    password.value = '';
+    socket?.close();
+});
+</script>
+
 <template>
     <section
         class='cloudtak-voice-panel'
@@ -8,60 +129,72 @@
         </h2>
 
         <p>
-            Sign in with a regular MeshRelay phone account. Your MeshRelay credentials are
-            separate from your CloudTAK sign-in.
+            Sign in with a regular MeshRelay phone account. These credentials are separate from your CloudTAK sign-in.
         </p>
 
         <form
             class='signin-form'
-            @submit.prevent
+            @submit.prevent='signIn'
         >
             <label for='meshrelay-agency'>Agency</label>
             <input
                 id='meshrelay-agency'
+                v-model='agency'
                 type='text'
                 autocomplete='organization'
                 placeholder='MeshRelay agency'
-                disabled
+                :disabled='busy || authenticated'
+                required
             >
 
             <label for='meshrelay-username'>Username</label>
             <input
                 id='meshrelay-username'
+                v-model='username'
                 type='text'
                 autocomplete='username'
                 placeholder='MeshRelay username'
-                disabled
+                :disabled='busy || authenticated'
+                required
             >
 
             <label for='meshrelay-password'>Password</label>
             <input
                 id='meshrelay-password'
+                v-model='password'
                 type='password'
                 autocomplete='current-password'
                 placeholder='MeshRelay password'
-                disabled
+                :disabled='busy || authenticated'
+                required
             >
 
             <button
+                v-if='!authenticated'
                 type='submit'
                 class='cloudtak-voice-button'
-                disabled
+                :disabled='busy'
             >
-                Sign-in transport unavailable
+                {{ busy ? 'Signing in…' : 'Sign in to MeshRelay' }}
+            </button>
+            <button
+                v-else
+                type='button'
+                class='cloudtak-voice-button'
+                @click='clearState'
+            >
+                Clear sign-in
             </button>
         </form>
 
         <aside
             class='signin-status'
             role='status'
+            aria-live='polite'
         >
-            <strong>Regular account sign-in is not connected yet.</strong>
-            <span>
-                MeshRelay's browser guest event is separate from phone-account login, and the
-                documented regular-client protocol uses UDP. This plugin still needs an
-                authenticated browser transport before it can accept credentials or connect voice.
-            </span>
+            <strong>Account sign-in</strong>
+            <span>{{ status }}</span>
+            <span v-if='authenticated'>This phase verifies credentials only. It does not join a channel or transmit audio.</span>
         </aside>
     </section>
 </template>
@@ -107,6 +240,12 @@
     width: fit-content;
     color: var(--bs-btn-color, #fff);
     background: var(--bs-primary, #0d6efd);
+    cursor: pointer;
+}
+
+.cloudtak-voice-button:hover,
+.cloudtak-voice-button:focus-visible {
+    filter: brightness(0.92);
 }
 
 .signin-status {
