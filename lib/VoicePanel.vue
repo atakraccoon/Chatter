@@ -1,46 +1,61 @@
 <template>
-    <section class="cloudtak-voice-panel" aria-labelledby="voice-title">
-        <h2 id="voice-title">Chatter</h2>
+    <section
+        class='cloudtak-voice-panel'
+        aria-labelledby='voice-title'
+    >
+        <h2 id='voice-title'>
+            Chatter
+        </h2>
 
         <p>
             Sign in with a regular MeshRelay phone account. Your MeshRelay credentials are
             separate from your CloudTAK sign-in.
         </p>
 
-        <form class="signin-form" @submit.prevent>
-            <label for="meshrelay-agency">Agency</label>
+        <form
+            class='signin-form'
+            @submit.prevent
+        >
+            <label for='meshrelay-agency'>Agency</label>
             <input
-                id="meshrelay-agency"
-                type="text"
-                autocomplete="organization"
-                placeholder="MeshRelay agency"
+                id='meshrelay-agency'
+                type='text'
+                autocomplete='organization'
+                placeholder='MeshRelay agency'
                 disabled
-            />
+            >
 
-            <label for="meshrelay-username">Username</label>
+            <label for='meshrelay-username'>Username</label>
             <input
-                id="meshrelay-username"
-                type="text"
-                autocomplete="username"
-                placeholder="MeshRelay username"
+                id='meshrelay-username'
+                type='text'
+                autocomplete='username'
+                placeholder='MeshRelay username'
                 disabled
-            />
+            >
 
-            <label for="meshrelay-password">Password</label>
+            <label for='meshrelay-password'>Password</label>
             <input
-                id="meshrelay-password"
-                type="password"
-                autocomplete="current-password"
-                placeholder="MeshRelay password"
+                id='meshrelay-password'
+                type='password'
+                autocomplete='current-password'
+                placeholder='MeshRelay password'
                 disabled
-            />
+            >
 
-            <button type="submit" class="cloudtak-voice-button" disabled>
+            <button
+                type='submit'
+                class='cloudtak-voice-button'
+                disabled
+            >
                 Sign-in transport unavailable
             </button>
         </form>
 
-        <aside class="signin-status" role="status">
+        <aside
+            class='signin-status'
+            role='status'
+        >
             <strong>Regular account sign-in is not connected yet.</strong>
             <span>
                 MeshRelay's browser guest event is separate from phone-account login, and the
