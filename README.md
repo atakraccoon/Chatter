@@ -1,48 +1,44 @@
 # CloudTAK Chatter
 
-Chatter is a build-time CloudTAK plugin plus a separate authentication gateway for MeshRelay push-to-talk. Its CloudTAK plugin entry is at the repository root as required by CloudTAK's plugin discovery (`app/plugins/<plugin>/index.ts`).
+Chatter is a CloudTAK plugin plus a small gateway for MeshRelay push-to-talk. The plugin is built from the repository root and discovers `index.ts` as required by CloudTAK. The gateway maintains MeshRelay's regular MRS1 session over UDP while the browser connects through same-origin WSS.
 
-## MVP status
+## Sign-in design
 
-The current slice provides a CloudTAK menu route, regular MeshRelay account sign-in, an optional account-owned callsign, channel switching, microphone selection, incoming audio playback, and hold-to-talk. The gateway authenticates with MeshRelayServer v4.20's MRS1 UDP protocol, keeps the encrypted session open, obtains the talk floor before sending PCM audio, and relays received PCM or Opus packets to the browser.
+Users sign in on MeshRelay's OIDC-backed self-enrollment page. MeshRelay maps the verified Authentik subject to the directory-synced MeshRelay account and issues a one-time enrollment code. Chatter exchanges that code with MeshRelay, receives a device key, and saves the key in an encrypted, 30-day `HttpOnly` cookie. Chatter does not collect Authentik credentials or use an Authentik token as a MeshRelay voice credential.
 
-Enable the microphone from the signed-in Chatter panel. The browser prompts for microphone access; speaker playback uses the browser's normal audio output and does not need a separate speaker permission. Chatter keeps the mic stream open during the connected session. It releases PTT on tab hide or focus loss to prevent a stuck transmission. Hidden-page and lock-screen audio depend on browser and device power rules and are not guaranteed; keep Chatter in the foreground for dependable PTT. Outgoing PCM and the AudioWorklet path provide a common baseline, while incoming Opus decoding depends on WebCodecs support in the browser.
+The MeshRelay v4.20 handoff patch is in [`meshrelay/`](meshrelay/README.md). MeshRelay's normal account and channel permissions remain in force. The gateway needs its MeshRelay host, pinned server fingerprint, exact CloudTAK origin, enrollment URL, and a random cookie encryption key.
 
-The callsign can be customized independently of the login username when MeshRelay permits that account to claim it. Leaving the field blank uses the username. MeshRelay remains authoritative and rejects a callsign owned by another account.
+## MVP behavior
 
-MeshRelay's guest browser page is not the chosen login flow. Directory-synced TAK Portal phone accounts also do not have a password, so a password-based pilot needs a locally managed MeshRelay phone account unless the provisioning design changes.
+- Organization sign-in and one-time MeshRelay device enrollment.
+- Persistent device sign-in on that browser, with an explicit sign-out control.
+- Optional user-configurable callsign, validated by MeshRelay.
+- Authorized agency channel list and channel switching.
+- Microphone selection, audio playback, and hold-to-talk floor requests.
+- Gateway-to-MeshRelay audio relay and browser-to-gateway WSS.
+
+The browser asks for microphone permission after the user clicks **Enable microphone**. It releases PTT on tab hide or focus loss. Browser and operating-system policies can suspend background audio, so dependable lock-screen PTT is not guaranteed in a web app.
 
 ## Files
 
 - `index.ts`: CloudTAK plugin entry, menu and route lifecycle.
-- `lib/VoicePanel.vue`: Chatter sign-in, callsign, channel, mic, and PTT controls.
-- `lib/ptt-audio.ts` and `public/chatter/ptt-audio-worklet.js`: browser audio capture, resampling, playback, and optional Opus decode.
-- `gateway/`: MRS1 WebSocket and encrypted UDP session gateway with deployment notes.
-- `VM-DEPLOY.md`: exact deployment and repeat-update steps for this VM.
-- `server/SESSION-CONTRACT.md`: gateway and future live-session requirements.
-- `BUILD.md`: CloudTAK rebuild and private GitHub access guidance.
+- `lib/VoicePanel.vue`: organization sign-in, device session, callsign, channel, microphone, and PTT controls.
+- `lib/ptt-audio.ts` and `public/chatter/ptt-audio-worklet.js`: capture, resampling, playback, and optional Opus decoding.
+- `gateway/`: MRS1 gateway and encrypted browser device cookie.
+- `meshrelay/`: MeshRelay v4.20 handoff patch and its static enrollment script.
+- `server/SESSION-CONTRACT.md`: sign-in and voice session contract.
+- `VM-DEPLOY.md`: VM setup and update steps.
+- `BUILD.md`: CloudTAK plugin build and private GitHub access guidance.
 
-## Local type check
+## Build and deploy
 
-This plugin expects to be checked from a sibling CloudTAK checkout, since `@tak-ps/cloudtak` is a local file dependency:
+Follow [`BUILD.md`](BUILD.md) for the CloudTAK plugin build, [`gateway/README.md`](gateway/README.md) for gateway config and routes, and [`VM-DEPLOY.md`](VM-DEPLOY.md) for the current VM commands. Pin a production build to a release tag or commit.
 
-```sh
-cd cloudtak-chatter
-npm install
-npm run check
-```
+## References
 
-## Deploy
-
-CloudTAK compiles plugins into the API/web image at build time. Follow [BUILD.md](BUILD.md) to add this repository to `WEB_PLUGINS` and rebuild the `api` image. The gateway is a separate service; see [gateway/README.md](gateway/README.md) for its config and reverse-proxy requirement. Pin a production build to a tag or commit instead of relying on the repository's moving default branch.
-
-CloudTAK references:
-
-- [Building CloudTAK Plugins](https://docs.cloudtak.io/plugin/)
-- [CloudTAK Deploy: Building with plugins](https://docs.cloudtak.io/deploy/)
-
-MeshRelay references:
-
-- [v4.20 secure client protocol](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/SECURE_PROTOCOL.md)
-- [v4.20 web guest flow](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/WEB_GUESTS.md)
-- [v4.20 credentials](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/CREDENTIALS.md)
+- [MeshRelayServer v4.20 self-enrollment](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/SELF_ENROLL.md)
+- [MeshRelayServer v4.20 secure client protocol](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/SECURE_PROTOCOL.md)
+- [MeshRelayServer v4.20 stored credentials](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/CREDENTIALS.md)
+- [MeshRelayServer v4.20 directory sync](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/DIRECTORY_SYNC.md)
+- [CloudTAK plugin documentation](https://docs.cloudtak.io/plugin/)
+- [CloudTAK deployment documentation](https://docs.cloudtak.io/deploy/)

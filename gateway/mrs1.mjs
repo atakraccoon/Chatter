@@ -165,7 +165,8 @@ function parseAuthReply(packet, keys) {
     if (serverSignature.length !== expected.length || !timingSafeEqual(serverSignature, expected)) {
         throw new Error('MeshRelay account proof could not be verified');
     }
-    return { session, message };
+    const deviceKey = message.match(/(?:^|\|)devkey=([0-9a-f]{64})(?:\||$)/iu)?.[1]?.toLowerCase();
+    return { session, message, deviceKey };
 }
 
 function sessionNonce(counter) {
@@ -404,12 +405,12 @@ export function parseServerNotice(packet) {
     }
 }
 
-/** Performs the MRS1 regular-phone password sign-in and returns no password or verifier. */
-export async function authenticate({ host, port, serverFingerprint, agency, username, password }) {
+/** Performs MRS1 sign-in with a password, device key, or one-time enrollment code. */
+export async function authenticate({ host, port, serverFingerprint, agency, username, credential }) {
     const cleanAgency = validateLoginField(agency, 'agency', 128);
     const cleanUsername = validateLoginField(username, 'username', 128);
-    if (typeof password !== 'string' || password.length === 0 || Buffer.byteLength(password, 'utf8') > 1024) {
-        throw new Error('Enter a valid MeshRelay password');
+    if (typeof credential !== 'string' || credential.length === 0 || Buffer.byteLength(credential, 'utf8') > 1024) {
+        throw new Error('Enter a valid MeshRelay credential');
     }
     if (!/^[0-9a-fA-F]{64}$/u.test(serverFingerprint)) {
         throw new Error('MeshRelay server fingerprint is not configured correctly');
@@ -482,9 +483,9 @@ export async function authenticate({ host, port, serverFingerprint, agency, user
         const expectedTag = hmac(tagKey, th1);
         if (!timingSafeEqual(tag, expectedTag)) throw new Error('MeshRelay server handshake proof failed');
 
-        const passwordHash = createHash('sha256').update(password, 'utf8').digest('hex');
+        const credentialHash = createHash('sha256').update(credential, 'utf8').digest('hex');
         const salt = hash(Buffer.from('MRS1-salt', 'ascii'), receivedServerKey, Buffer.from(cleanUsername, 'utf8'));
-        const saltedPassword = pbkdf2Sync(Buffer.from(passwordHash, 'ascii'), salt, 100000, 32, 'sha256');
+        const saltedPassword = pbkdf2Sync(Buffer.from(credentialHash, 'ascii'), salt, 100000, 32, 'sha256');
         const clientKey = hmac(saltedPassword, Buffer.from('Client Key', 'ascii'));
         const storedKey = hash(clientKey);
         const serverKey = hmac(saltedPassword, Buffer.from('Server Key', 'ascii'));
@@ -536,7 +537,12 @@ export async function authenticate({ host, port, serverFingerprint, agency, user
             expand(prk, 'MRS1 data s2c', th3)
         );
         keepSession = true;
-        return { authenticated: true, message: parsed.message, session };
+        return {
+            authenticated: true,
+            message: parsed.message,
+            deviceKey: parsed.deviceKey,
+            session
+        };
     } finally {
         if (!keepSession) {
             try {

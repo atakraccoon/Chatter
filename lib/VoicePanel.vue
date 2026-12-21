@@ -1,5 +1,5 @@
 <script setup lang='ts'>
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { PttAudioEngine } from './ptt-audio.js';
 
 type GatewayMessage = {
@@ -8,6 +8,8 @@ type GatewayMessage = {
     voiceAvailable?: boolean;
     channels?: ChannelOption[];
     currentChannel?: number;
+    agency?: string;
+    username?: string;
     channel?: number;
     callsign?: string;
     position?: number;
@@ -25,16 +27,16 @@ const agency = ref('');
 const username = ref('');
 const callsign = ref('');
 const activeCallsign = ref('');
-const password = ref('');
-const passwordVisible = ref(false);
-const passwordInputType = computed(() => passwordVisible.value ? 'text' : 'password');
 const busy = ref(false);
+const configLoaded = ref(false);
+const deviceAvailable = ref(false);
+const enrollmentUrl = ref('');
 const authenticated = ref(false);
 const channels = ref<ChannelOption[]>([]);
 const currentChannel = ref<number>();
 const selectedChannel = ref('');
 const pendingChannel = ref<number>();
-const status = ref('Enter your regular MeshRelay phone-account credentials.');
+const status = ref('Sign in through your organization to connect your MeshRelay account.');
 const microphoneBusy = ref(false);
 const microphoneEnabled = ref(false);
 const microphones = ref<MediaDeviceInfo[]>([]);
@@ -57,6 +59,9 @@ const canPushToTalk = computed(() => authenticated.value
     && socket?.readyState === WebSocket.OPEN);
 
 const canSignIn = computed(() => !busy.value && !authenticated.value);
+let enrollmentChannel: BroadcastChannel | undefined;
+let enrollmentPopup: Window | null = null;
+let enrollmentPopupTimer: number | undefined;
 
 function gatewayUrl(): string {
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -257,6 +262,8 @@ function handleGatewayMessage(event: MessageEvent): void {
     if (reply.type === 'authenticated') {
         authenticated.value = true;
         busy.value = false;
+        agency.value = reply.agency || agency.value;
+        username.value = reply.username || username.value;
         activeCallsign.value = reply.callsign || username.value.trim();
         status.value = `MeshRelay account authenticated as ${activeCallsign.value}.`;
     } else if (reply.type === 'channels') {
@@ -296,79 +303,142 @@ function handleGatewayMessage(event: MessageEvent): void {
     } else if (reply.type === 'login-error') {
         authenticated.value = false;
         busy.value = false;
+        deviceAvailable.value = false;
         channels.value = [];
         currentChannel.value = undefined;
         selectedChannel.value = '';
         pendingChannel.value = undefined;
         status.value = reply.message || 'MeshRelay sign-in failed.';
+        void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
     } else {
         status.value = reply.message || 'Chatter could not complete that request.';
     }
 }
 
-function signIn(): void {
+async function loadGatewayConfig(): Promise<void> {
+    try {
+        const response = await fetch('/chatter/config', { credentials: 'same-origin' });
+        if (!response.ok) throw new Error('Chatter gateway configuration is unavailable.');
+        const config = await response.json() as {
+            meshRelayEnrollUrl?: string;
+            deviceAvailable?: boolean;
+            agency?: string;
+            username?: string;
+        };
+        enrollmentUrl.value = typeof config.meshRelayEnrollUrl === 'string' ? config.meshRelayEnrollUrl : '';
+        deviceAvailable.value = config.deviceAvailable === true;
+        if (deviceAvailable.value) {
+            agency.value = config.agency || '';
+            username.value = config.username || '';
+            status.value = 'A MeshRelay device is saved securely in this browser.';
+        } else if (!enrollmentUrl.value) {
+            status.value = 'MeshRelay organization sign-in is not configured on the Chatter gateway.';
+        }
+    } catch (error) {
+        status.value = error instanceof Error ? error.message : 'Chatter gateway configuration is unavailable.';
+    } finally {
+        configLoaded.value = true;
+    }
+}
+
+function finishEnrollmentWait(): void {
+    enrollmentChannel?.close();
+    enrollmentChannel = undefined;
+    if (enrollmentPopupTimer !== undefined) window.clearInterval(enrollmentPopupTimer);
+    enrollmentPopupTimer = undefined;
+    enrollmentPopup = null;
+}
+
+function signInWithOrganization(): void {
     if (!canSignIn.value) return;
-    const enteredAgency = agency.value;
-    const enteredUsername = username.value;
-    const enteredCallsign = callsign.value.trim() || enteredUsername.trim();
-    const transientCredentials = { password: password.value };
-    if (!enteredAgency.trim() || !enteredUsername.trim() || !transientCredentials.password) {
-        status.value = 'Enter your MeshRelay agency, username, and password.';
+    if (!configLoaded.value || !enrollmentUrl.value) {
+        status.value = 'MeshRelay organization sign-in is not configured. Ask your administrator to enable the MeshRelay self-enrollment handoff.';
+        return;
+    }
+    if (typeof BroadcastChannel !== 'function') {
+        status.value = 'This browser does not support the secure Chatter enrollment handoff. Update the browser or use a current Chrome, Edge, Firefox, or Safari release.';
         return;
     }
 
-    password.value = '';
-    passwordVisible.value = false;
+    finishEnrollmentWait();
+    enrollmentChannel = new BroadcastChannel('cloudtak-chatter-enrollment-v1');
+    enrollmentChannel.addEventListener('message', (event: MessageEvent<GatewayMessage>) => {
+        const reply = event.data;
+        if (reply.type === 'chatter-enrollment-error') {
+            finishEnrollmentWait();
+            busy.value = false;
+            status.value = reply.message || 'MeshRelay enrollment could not be completed.';
+            return;
+        }
+        if (reply.type !== 'chatter-device-ready') return;
+        agency.value = reply.agency || '';
+        username.value = reply.username || '';
+        deviceAvailable.value = true;
+        finishEnrollmentWait();
+        busy.value = false;
+        status.value = 'MeshRelay account enrolled. Connecting to voice…';
+        connectToMeshRelay();
+    });
+
+    enrollmentPopup = window.open(enrollmentUrl.value, 'chatter-meshrelay-enrollment', 'popup,width=620,height=780');
+    if (!enrollmentPopup) {
+        finishEnrollmentWait();
+        status.value = 'The sign-in window was blocked. Allow pop-ups for CloudTAK and try again.';
+        return;
+    }
+    busy.value = true;
+    status.value = 'Sign in on the MeshRelay page, show your one-time code, then choose Continue to Chatter.';
+    enrollmentPopupTimer = window.setInterval(() => {
+        if (enrollmentPopup?.closed) {
+            finishEnrollmentWait();
+            busy.value = false;
+            status.value = 'The MeshRelay sign-in window closed before Chatter received an enrollment code.';
+        }
+    }, 500);
+}
+
+function connectToMeshRelay(): void {
+    if (!deviceAvailable.value || busy.value || authenticated.value) return;
     busy.value = true;
     authenticated.value = false;
-    status.value = 'Checking your MeshRelay account…';
-
+    status.value = 'Checking the saved MeshRelay device…';
+    socket?.close();
     try {
         socket = new WebSocket(gatewayUrl());
         socket.binaryType = 'arraybuffer';
     } catch {
-        transientCredentials.password = '';
         busy.value = false;
-        status.value = 'Could not open the Chatter sign-in connection.';
+        status.value = 'Could not open the Chatter voice connection.';
         return;
     }
 
     socket.addEventListener('open', () => {
         const currentSocket = socket;
         if (!currentSocket || currentSocket.readyState !== WebSocket.OPEN) {
-            transientCredentials.password = '';
             busy.value = false;
-            status.value = 'Chatter sign-in connection closed before login.';
+            status.value = 'Chatter closed before checking the saved MeshRelay device.';
             return;
         }
-        currentSocket.send(JSON.stringify({
-            type: 'login',
-            agency: enteredAgency,
-            username: enteredUsername,
-            callsign: enteredCallsign,
-            password: transientCredentials.password
-        }));
-        transientCredentials.password = '';
+        currentSocket.send(JSON.stringify({ type: 'connect', callsign: callsign.value.trim() }));
     }, { once: true });
-
     socket.addEventListener('message', handleGatewayMessage);
     socket.addEventListener('error', () => {
-        transientCredentials.password = '';
         if (!authenticated.value) {
             busy.value = false;
             status.value = 'Chatter sign-in transport is unavailable. Check the gateway and HTTPS proxy.';
         }
     });
     socket.addEventListener('close', () => {
-        transientCredentials.password = '';
         busy.value = false;
         audioEngine?.close();
         audioEngine = undefined;
         microphoneEnabled.value = false;
         microphones.value = [];
         setFloorInactive();
-        if (!authenticated.value && status.value === 'Checking your MeshRelay account…') {
-            status.value = 'Chatter closed the sign-in connection before returning a result.';
+        if (!authenticated.value && status.value === 'Checking the saved MeshRelay device…') {
+            deviceAvailable.value = false;
+            void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
+            status.value = 'The saved MeshRelay device is no longer valid. Sign in through your organization again.';
         } else if (authenticated.value) {
             authenticated.value = false;
             channels.value = [];
@@ -376,14 +446,12 @@ function signIn(): void {
             selectedChannel.value = '';
             pendingChannel.value = undefined;
             activeCallsign.value = '';
-            status.value = 'Chatter session closed. Sign in again to reconnect.';
+            status.value = 'Chatter session closed. Connect again to restore voice.';
         }
     });
 }
 
 function clearState(): void {
-    password.value = '';
-    passwordVisible.value = false;
     audioEngine?.close();
     audioEngine = undefined;
     microphoneEnabled.value = false;
@@ -396,12 +464,14 @@ function clearState(): void {
     activeCallsign.value = '';
     authenticated.value = false;
     busy.value = false;
+    deviceAvailable.value = false;
     setFloorInactive();
     socket?.close();
     socket = undefined;
-    status.value = 'Signed out. Enter your regular MeshRelay phone-account credentials.';
+    status.value = 'Signed out of this browser device.';
     audioStatus.value = 'Enable the microphone to hear and transmit voice.';
     floorStatus.value = 'Hold the button to request the MeshRelay floor.';
+    void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
 }
 
 function onVisibilityChange(): void {
@@ -428,10 +498,13 @@ onBeforeUnmount(() => {
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('blur', onWindowBlur);
     navigator.mediaDevices?.removeEventListener?.('devicechange', refreshMicrophones);
-    password.value = '';
-    passwordVisible.value = false;
+    finishEnrollmentWait();
     audioEngine?.close();
     socket?.close();
+});
+
+onMounted(() => {
+    void loadGatewayConfig();
 });
 </script>
 
@@ -478,51 +551,14 @@ onBeforeUnmount(() => {
                     id='signin-title'
                     class='card-title'
                 >
-                    MeshRelay sign in
+                    Organization sign in
                 </h3>
             </div>
             <div class='card-body'>
                 <p class='text-muted small mb-3'>
-                    Use your regular MeshRelay phone-account credentials. CloudTAK sign-in is not reused.
+                    MeshRelay matches your Authentik identity to its directory-synced account and applies that account's channel permissions. Chatter does not collect or store your Authentik password.
                 </p>
-                <form
-                    class='signin-form'
-                    @submit.prevent='signIn'
-                >
-                    <div>
-                        <label
-                            for='meshrelay-agency'
-                            class='form-label'
-                        >Agency</label>
-                        <input
-                            id='meshrelay-agency'
-                            v-model='agency'
-                            class='form-control'
-                            type='text'
-                            autocomplete='organization'
-                            placeholder='MeshRelay agency'
-                            :disabled='busy'
-                            required
-                        >
-                    </div>
-
-                    <div>
-                        <label
-                            for='meshrelay-username'
-                            class='form-label'
-                        >Username</label>
-                        <input
-                            id='meshrelay-username'
-                            v-model='username'
-                            class='form-control'
-                            type='text'
-                            autocomplete='username'
-                            placeholder='MeshRelay username'
-                            :disabled='busy'
-                            required
-                        >
-                    </div>
-
+                <div class='signin-form'>
                     <div>
                         <label
                             for='meshrelay-callsign'
@@ -536,7 +572,7 @@ onBeforeUnmount(() => {
                             class='form-control'
                             type='text'
                             autocomplete='nickname'
-                            placeholder='Defaults to your username'
+                            placeholder='Defaults to your MeshRelay username'
                             :disabled='busy'
                             maxlength='64'
                         >
@@ -544,44 +580,40 @@ onBeforeUnmount(() => {
                             MeshRelay checks ownership. Other users see this callsign.
                         </div>
                     </div>
-
-                    <div>
-                        <label
-                            for='meshrelay-password'
-                            class='form-label'
-                        >Password</label>
-                        <div class='input-group'>
-                            <input
-                                id='meshrelay-password'
-                                v-model='password'
-                                class='form-control'
-                                :type='passwordInputType'
-                                autocomplete='current-password'
-                                placeholder='MeshRelay password'
-                                :disabled='busy'
-                                required
-                            >
-                            <button
-                                type='button'
-                                class='btn btn-outline-secondary'
-                                :aria-pressed='passwordVisible'
-                                :aria-label='passwordVisible ? "Hide password" : "Show password"'
-                                :disabled='busy'
-                                @click='passwordVisible = !passwordVisible'
-                            >
-                                {{ passwordVisible ? 'Hide' : 'Show' }}
-                            </button>
-                        </div>
-                    </div>
-
                     <button
-                        type='submit'
+                        v-if='deviceAvailable'
+                        type='button'
                         class='btn btn-primary w-100'
                         :disabled='busy'
+                        @click='connectToMeshRelay'
                     >
-                        {{ busy ? 'Signing in…' : 'Sign in to MeshRelay' }}
+                        {{ busy ? 'Connecting…' : 'Connect saved MeshRelay device' }}
                     </button>
-                </form>
+                    <button
+                        v-if='configLoaded && enrollmentUrl'
+                        type='button'
+                        class='btn'
+                        :class='deviceAvailable ? "btn-outline-primary w-100" : "btn-primary w-100"'
+                        :disabled='busy'
+                        @click='signInWithOrganization'
+                    >
+                        {{ busy ? 'Waiting for organization sign-in…' : 'Sign in with Authentik' }}
+                    </button>
+                    <div
+                        v-if='!configLoaded'
+                        class='form-hint'
+                        role='status'
+                    >
+                        Loading Chatter sign-in settings…
+                    </div>
+                    <div
+                        v-else-if='!enrollmentUrl'
+                        class='form-hint text-danger'
+                        role='alert'
+                    >
+                        The gateway needs the MeshRelay enrollment URL and MeshRelay handoff enabled.
+                    </div>
+                </div>
             </div>
         </section>
 

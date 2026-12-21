@@ -1,5 +1,7 @@
-/* global Buffer, process */
+/* global Buffer, URL, process */
 
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
 import {
@@ -20,22 +22,225 @@ const allowedOrigin = process.env.CHATTER_ALLOWED_ORIGIN;
 const meshRelayHost = process.env.MESHRELAY_HOST;
 const meshRelayPort = Number(process.env.MESHRELAY_PORT || 5000);
 const meshRelayServerFingerprint = process.env.MESHRELAY_SERVER_FINGERPRINT || '';
+const meshRelayEnrollUrl = process.env.MESHRELAY_ENROLL_URL || '';
+const deviceCookieKeyHex = process.env.CHATTER_DEVICE_COOKIE_KEY || '';
 const loginPath = '/chatter/ws';
+const deviceCookieName = 'chatter_device';
+const deviceCookieMaxAge = 60 * 60 * 24 * 30;
+const deviceCookieKey = /^[0-9a-f]{64}$/iu.test(deviceCookieKeyHex)
+    ? Buffer.from(deviceCookieKeyHex, 'hex')
+    : undefined;
+const gatewayFileUrl = new URL('.', import.meta.url);
+const enrollCompleteScript = readFileSync(new URL('enroll-complete.js', gatewayFileUrl), 'utf8');
 
-if (!allowedOrigin || !/^https:\/\//u.test(allowedOrigin)) {
+function isExactHttpsOrigin(value) {
+    if (typeof value !== 'string') return false;
+    try {
+        const parsed = new URL(value);
+        return parsed.protocol === 'https:'
+            && parsed.origin === value
+            && parsed.username === ''
+            && parsed.password === '';
+    } catch {
+        return false;
+    }
+}
+if (!isExactHttpsOrigin(allowedOrigin)) {
     throw new Error('CHATTER_ALLOWED_ORIGIN must be the exact HTTPS CloudTAK origin');
 }
 if (!meshRelayHost || !/^[0-9a-fA-F]{64}$/u.test(meshRelayServerFingerprint)) {
     throw new Error('Set MESHRELAY_HOST and the pinned 64-character MESHRELAY_SERVER_FINGERPRINT');
 }
+try {
+    const enrollUrl = new URL(meshRelayEnrollUrl);
+    if (enrollUrl.protocol !== 'https:' || !enrollUrl.hostname || enrollUrl.username || enrollUrl.password
+        || enrollUrl.pathname !== '/enroll' || enrollUrl.search || enrollUrl.hash) {
+        throw new Error();
+    }
+} catch {
+    throw new Error('MESHRELAY_ENROLL_URL must be the HTTPS MeshRelay /enroll URL without a query or fragment');
+}
+if (!deviceCookieKey) {
+    throw new Error('CHATTER_DEVICE_COOKIE_KEY must be 64 hex characters generated with openssl rand -hex 32');
+}
 if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isInteger(meshRelayPort) || meshRelayPort < 1 || meshRelayPort > 65535) {
     throw new Error('Gateway and MeshRelay ports must be valid TCP/UDP port numbers');
 }
 
+const enrollCompleteHtml = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Connect MeshRelay to Chatter</title>
+<script src="/chatter/enroll-complete.js" defer></script>
+</head>
+<body>
+<main><h1>Connecting MeshRelay to Chatter</h1><p id="handoff-status" role="status" aria-live="polite">Checking the one-time enrollment code…</p></main>
+</body>
+</html>`;
+
+function sendJson(response, status, value, extraHeaders = {}) {
+    response.writeHead(status, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        ...extraHeaders
+    });
+    response.end(JSON.stringify(value));
+}
+
+function cookieValue(header, name) {
+    for (const part of (header || '').split(';')) {
+        const separator = part.indexOf('=');
+        if (separator < 0) continue;
+        if (part.slice(0, separator).trim() === name) return part.slice(separator + 1).trim();
+    }
+    return '';
+}
+
+function encryptDeviceCookie(device) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', deviceCookieKey, iv);
+    cipher.setAAD(Buffer.from(deviceCookieName, 'utf8'));
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(device), 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url');
+}
+
+function decryptDeviceCookie(cookieHeader) {
+    const encoded = cookieValue(cookieHeader, deviceCookieName);
+    if (!encoded || encoded.length > 2048) return undefined;
+    try {
+        const bytes = Buffer.from(encoded, 'base64url');
+        if (bytes.length < 30) return undefined;
+        const iv = bytes.subarray(0, 12);
+        const tag = bytes.subarray(12, 28);
+        const decipher = createDecipheriv('aes-256-gcm', deviceCookieKey, iv);
+        decipher.setAAD(Buffer.from(deviceCookieName, 'utf8'));
+        decipher.setAuthTag(tag);
+        const plaintext = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
+        const device = JSON.parse(plaintext.toString('utf8'));
+        if (typeof device?.agency !== 'string'
+            || typeof device?.username !== 'string'
+            || typeof device?.credential !== 'string'
+            || !/^[0-9a-f]{64}$/iu.test(device.credential)) return undefined;
+        return device;
+    } catch {
+        return undefined;
+    }
+}
+
+async function readJsonBody(request, limit = 4096) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of request) {
+        size += chunk.length;
+        if (size > limit) throw new Error('Request body is too large');
+        chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function clearDeviceCookieHeader() {
+    return `${deviceCookieName}=; Path=/chatter; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+}
+
 const http = createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/healthz') {
-        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        response.end('{"status":"ready","voiceAvailable":true}');
+        sendJson(response, 200, { status: 'ready', voiceAvailable: true, organizationSignIn: true });
+        return;
+    }
+    if (request.method === 'GET' && request.url === '/chatter/config') {
+        const savedDevice = decryptDeviceCookie(request.headers.cookie);
+        sendJson(response, 200, {
+            meshRelayEnrollUrl,
+            deviceAvailable: Boolean(savedDevice),
+            agency: savedDevice?.agency,
+            username: savedDevice?.username
+        });
+        return;
+    }
+    if (request.method === 'GET' && request.url === '/chatter/enroll/complete') {
+        response.writeHead(200, {
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'no-store',
+            'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+            'cross-origin-opener-policy': 'same-origin',
+            'referrer-policy': 'no-referrer',
+            'x-content-type-options': 'nosniff',
+            'x-frame-options': 'DENY'
+        });
+        response.end(enrollCompleteHtml);
+        return;
+    }
+    if (request.method === 'GET' && request.url === '/chatter/enroll-complete.js') {
+        response.writeHead(200, {
+            'content-type': 'text/javascript; charset=utf-8',
+            'cache-control': 'no-store',
+            'content-security-policy': "default-src 'none'",
+            'x-content-type-options': 'nosniff'
+        });
+        response.end(enrollCompleteScript);
+        return;
+    }
+    if (request.method === 'POST' && request.url === '/chatter/device/claim') {
+        void (async () => {
+            if (request.headers.origin !== allowedOrigin
+                || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+                sendJson(response, 403, { message: 'Start the MeshRelay organization sign-in from Chatter.' });
+                return;
+            }
+            if (String(request.headers['content-type'] || '').toLowerCase().split(';', 1)[0].trim() !== 'application/json') {
+                sendJson(response, 415, { message: 'Send the one-time MeshRelay code as JSON.' });
+                return;
+            }
+
+            let authenticatedSession;
+            try {
+                const body = await readJsonBody(request);
+                const result = await authenticate({
+                    host: meshRelayHost,
+                    port: meshRelayPort,
+                    serverFingerprint: meshRelayServerFingerprint,
+                    agency: body?.agency,
+                    username: body?.username,
+                    credential: body?.credential
+                });
+                authenticatedSession = result.session;
+                if (!result.deviceKey) {
+                    throw new Error('MeshRelay did not return a new device key. Use the code from its self-enrollment page.');
+                }
+                const device = {
+                    agency: body.agency,
+                    username: body.username,
+                    credential: result.deviceKey
+                };
+                await authenticatedSession.close();
+                authenticatedSession = undefined;
+                sendJson(response, 200, {
+                    status: 'ready',
+                    agency: device.agency,
+                    username: device.username
+                }, {
+                    'set-cookie': `${deviceCookieName}=${encryptDeviceCookie(device)}; Path=/chatter; Max-Age=${deviceCookieMaxAge}; HttpOnly; Secure; SameSite=Strict`
+                });
+            } catch (error) {
+                if (authenticatedSession) await authenticatedSession.close();
+                sendJson(response, 401, {
+                    message: error instanceof Error ? error.message : 'MeshRelay enrollment could not be completed.'
+                });
+            }
+        })();
+        return;
+    }
+    if (request.method === 'POST' && request.url === '/chatter/device/logout') {
+        if (request.headers.origin !== allowedOrigin) {
+            sendJson(response, 403, { message: 'Sign-out request did not come from CloudTAK.' });
+            return;
+        }
+        sendJson(response, 200, { status: 'signed-out' }, { 'set-cookie': clearDeviceCookieHeader() });
         return;
     }
     response.writeHead(404, { 'cache-control': 'no-store' });
@@ -60,7 +265,7 @@ http.on('upgrade', (request, socket, head) => {
     });
 });
 
-webSockets.on('connection', (webSocket) => {
+webSockets.on('connection', (webSocket, request) => {
     let handled = false;
     let gatewaySession;
     let heartbeatTimer;
@@ -215,12 +420,14 @@ webSockets.on('connection', (webSocket) => {
         }
 
         try {
-            const request = JSON.parse(raw.toString('utf8'));
+            const connection = JSON.parse(raw.toString('utf8'));
             if (Buffer.isBuffer(raw)) raw.fill(0);
-            if (!request || request.type !== 'login') throw new Error('Send a sign-in request');
-            const agency = request.agency;
-            const username = request.username;
-            const enteredCallsign = typeof request.callsign === 'string' ? request.callsign.trim() : '';
+            if (!connection || connection.type !== 'connect') throw new Error('Send a Chatter connection request');
+            const device = decryptDeviceCookie(request.headers.cookie);
+            if (!device) throw new Error('Sign in through the MeshRelay organization page first.');
+            const agency = device.agency;
+            const username = device.username;
+            const enteredCallsign = typeof connection.callsign === 'string' ? connection.callsign.trim() : '';
             sessionCallsign = validateCallsign(enteredCallsign || username);
             const authentication = authenticate({
                 host: meshRelayHost,
@@ -228,9 +435,8 @@ webSockets.on('connection', (webSocket) => {
                 serverFingerprint: meshRelayServerFingerprint,
                 agency,
                 username,
-                password: request.password
+                credential: device.credential
             });
-            request.password = '';
 
             const result = await authentication;
             gatewaySession = result.session;
@@ -367,7 +573,9 @@ webSockets.on('connection', (webSocket) => {
                 type: 'authenticated',
                 message: result.message,
                 voiceAvailable: true,
-                callsign: sessionCallsign
+                callsign: sessionCallsign,
+                agency,
+                username
             }));
             webSocket.on('message', handleClientMessage);
             joinTimer = setTimeout(() => {

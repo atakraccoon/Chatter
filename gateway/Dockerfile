@@ -6,7 +6,7 @@ WORKDIR /app
 COPY package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 
-COPY mrs1.mjs server.mjs ./
+COPY mrs1.mjs server.mjs enroll-complete.js ./
 
 USER node
 EXPOSE 8080
