@@ -140,6 +140,9 @@ function audioCallbacks() {
                 audioStatus.value = 'The voice connection closed while sending audio.';
             }
         },
+        onAudioPacketReceived(codec: 'PCM' | 'Opus') {
+            audioStatus.value = `Incoming MeshRelay ${codec} audio is reaching Chatter.`;
+        },
         onWarning(message: string) {
             audioStatus.value = message;
         }

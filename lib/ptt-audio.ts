@@ -13,6 +13,7 @@ type DecodedAudioFrame = {
 };
 
 type AudioDecoderInstance = {
+    state: 'unconfigured' | 'configured' | 'closed';
     configure(config: { codec: string; sampleRate: number; numberOfChannels: number }): void;
     decode(chunk: object): void;
     close(): void;
@@ -32,6 +33,7 @@ type WebCodecsWindow = Window & {
 
 type PttAudioCallbacks = {
     onAudioFrame(frame: Uint8Array): void;
+    onAudioPacketReceived(codec: 'PCM' | 'Opus'): void;
     onWarning(message: string): void;
 };
 
@@ -83,6 +85,8 @@ export class PttAudioEngine {
     private decoderTimestamp = 0;
 
     private opusWarningSent = false;
+
+    private receivedAudioPacket = false;
 
     readonly deviceId: string;
 
@@ -179,8 +183,11 @@ export class PttAudioEngine {
             this.encodedChunk = EncodedChunk;
             this.decoder = new Decoder({
                 output: (frame) => this.playDecodedAudio(frame),
-                error: () => {
-                    this.callbacks.onWarning('This browser could not decode an incoming MeshRelay Opus frame.');
+                error: (error) => {
+                    this.decoder = undefined;
+                    this.encodedChunk = undefined;
+                    this.opusWarningSent = true;
+                    this.callbacks.onWarning(`Incoming MeshRelay Opus audio could not be decoded: ${error.message}`);
                 }
             });
             this.decoder.configure(config);
@@ -208,6 +215,11 @@ export class PttAudioEngine {
         const audioLength = view.getInt32(audioLengthOffset);
         const audioStart = audioLengthOffset + 4;
         if (audioLength < 1 || audioLength > 4000 || audioStart + audioLength !== bytes.length) return;
+
+        if (!this.receivedAudioPacket) {
+            this.receivedAudioPacket = true;
+            this.callbacks.onAudioPacketReceived(bytes[0] === MESHRELAY_PCM ? 'PCM' : 'Opus');
+        }
 
         if (bytes[0] === MESHRELAY_PCM) {
             if (audioLength % 2 !== 0) return;
@@ -237,13 +249,25 @@ export class PttAudioEngine {
             }));
             this.decoderTimestamp += 20000;
         } catch {
-            this.callbacks.onWarning('This browser could not decode an incoming MeshRelay Opus frame.');
+            this.decoder = undefined;
+            this.encodedChunk = undefined;
+            this.opusWarningSent = true;
+            this.callbacks.onWarning('The browser rejected an incoming MeshRelay Opus frame.');
         }
     }
 
     close(): void {
         this.setCaptureEnabled(false);
-        this.decoder?.close();
+        const decoder = this.decoder;
+        this.decoder = undefined;
+        this.encodedChunk = undefined;
+        if (decoder && decoder.state !== 'closed') {
+            try {
+                decoder.close();
+            } catch {
+                // A decoder can close itself after a decode failure.
+            }
+        }
         this.source.disconnect();
         this.processor.disconnect();
         this.stream.getTracks().forEach((track) => track.stop());
