@@ -1,6 +1,6 @@
 # MeshRelay regular-client sign-in and browser transport
 
-This is the contract for Chatter's separate MeshRelay phone-account login. The gateway under `gateway/` accepts a browser sign-in, verifies the MeshRelay MRS1 proof, maintains the encrypted UDP session, joins agency channel 1, sends heartbeats, and forwards channel names. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization. Audio and PTT are not implemented yet.
+This is the contract for Chatter's separate MeshRelay phone-account login. The gateway under `gateway/` accepts a browser sign-in, verifies the MeshRelay MRS1 proof, maintains the encrypted UDP session, joins agency channel 1, sends heartbeats, forwards channel names, and changes to a listed agency channel when asked by the panel. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization. Audio and PTT are not implemented yet.
 
 ## Authentication facts
 
@@ -15,7 +15,7 @@ This is the contract for Chatter's separate MeshRelay phone-account login. The g
 2. The browser connects to same-origin `/chatter/ws` over WSS and sends one login message. The password is cleared from Vue state after the send and is never written to browser storage or application logs.
 3. The gateway checks the exact `Origin`, validates the configured pinned MeshRelay server identity, and performs MRS1 password sign-in over UDP.
 4. The gateway returns a verified result and maintains the UDP session for the lifetime of the browser WebSocket. It sends JOIN for wire channel 0, sends heartbeats every 10 seconds, and closes the session on browser disconnect. It does not issue a reusable bearer token.
-5. The gateway sends agency channel names to the panel. Future channel switching and audio must preserve MeshRelay's channel and floor authorization.
+5. The gateway sends agency channel names to the panel. Channel switching sends a new MeshRelay JOIN using a channel id from that list; the panel waits for MeshRelay's channel-name response before updating the joined-channel state. Audio must preserve MeshRelay's channel and floor authorization.
 
 ## Browser transport decision
 
@@ -23,7 +23,7 @@ The v4.20 server documentation describes MRS1 on UDP for regular clients and `/w
 
 The project selected a **voice gateway** to avoid changing MeshRelayServer. The implemented first slice handles the regular MRS1 login proof only. It accepts the configured CloudTAK origin over WSS, requires a pinned MeshRelay server key, and sends no guest-event code or dashboard credential.
 
-The next gateway slice must maintain the MRS1 session and implement approved channel, audio, and floor messages. MeshRelay account permissions and floor control must remain authoritative. The tested `/ws/guest` endpoint does not satisfy this contract.
+The next gateway slice must implement audio and floor messages. MeshRelay account permissions and floor control must remain authoritative. The tested `/ws/guest` endpoint does not satisfy this contract.
 
 ## Account provisioning blocker
 

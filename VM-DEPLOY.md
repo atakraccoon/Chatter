@@ -94,7 +94,7 @@ sudo --preserve-env=SSH_AUTH_SOCK docker compose --progress=plain build --no-cac
 sudo docker compose up -d api
 ```
 
-`--no-cache` makes CloudTAK fetch the pinned plugin commit instead of reusing the earlier `git clone` layer. Confirm **Chatter** appears in CloudTAK. Sign-in now keeps an MRS1 session open, joins the first agency channel, and displays channel names. Audio and push-to-talk are still under development.
+`--no-cache` makes CloudTAK fetch the pinned plugin commit instead of reusing the earlier `git clone` layer. Confirm **Chatter** appears in CloudTAK. Sign-in keeps an MRS1 session open, joins the first agency channel, displays channel names, and supports switching among listed channels. Audio and push-to-talk are still under development.
 
 ## Future Chatter updates
 

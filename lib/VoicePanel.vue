@@ -7,6 +7,7 @@ type GatewayMessage = {
     voiceAvailable?: boolean;
     channels?: ChannelOption[];
     currentChannel?: number;
+    channel?: number;
 };
 
 type ChannelOption = {
@@ -22,6 +23,9 @@ const passwordInputType = computed(() => passwordVisible.value ? 'text' : 'passw
 const busy = ref(false);
 const authenticated = ref(false);
 const channels = ref<ChannelOption[]>([]);
+const currentChannel = ref<number>();
+const selectedChannel = ref('');
+const pendingChannel = ref<number>();
 const status = ref('Enter your regular MeshRelay phone-account credentials.');
 let socket: WebSocket | undefined;
 
@@ -30,6 +34,29 @@ const canSignIn = computed(() => !busy.value && !authenticated.value);
 function gatewayUrl(): string {
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     return `${scheme}//${window.location.host}/chatter/ws`;
+}
+
+function switchChannel(): void {
+    if (!authenticated.value || pendingChannel.value !== undefined) return;
+    const channelId = Number(selectedChannel.value);
+    const channel = channels.value.find((option) => option.id === channelId);
+    const currentSocket = socket;
+    if (!channel || !currentSocket || currentSocket.readyState !== WebSocket.OPEN) {
+        selectedChannel.value = currentChannel.value === undefined ? '' : String(currentChannel.value);
+        status.value = 'The Chatter session is not ready to change channels.';
+        return;
+    }
+    if (channel.id === currentChannel.value) return;
+
+    pendingChannel.value = channel.id;
+    status.value = 'Switching to ' + channel.name + '…';
+    try {
+        currentSocket.send(JSON.stringify({ type: 'join-channel', channel: channel.id }));
+    } catch {
+        pendingChannel.value = undefined;
+        selectedChannel.value = currentChannel.value === undefined ? '' : String(currentChannel.value);
+        status.value = 'Chatter could not send the channel change.';
+    }
 }
 
 function signIn(): void {
@@ -92,21 +119,38 @@ function signIn(): void {
                 ? 'MeshRelay account authenticated.'
                 : 'MeshRelay session connected. Loading agency channels; audio is not available yet.';
         } else if (reply.type === 'channels') {
-            channels.value = reply.channels || [];
-            const joinedChannel = channels.value.find((channel) => channel.id === (reply.currentChannel ?? 0));
+            if (reply.channels) channels.value = reply.channels;
+            if (typeof reply.currentChannel === 'number') currentChannel.value = reply.currentChannel;
+            pendingChannel.value = undefined;
+            selectedChannel.value = currentChannel.value === undefined ? '' : String(currentChannel.value);
+            const joinedChannel = channels.value.find((channel) => channel.id === currentChannel.value);
             status.value = joinedChannel
-                ? `Connected to ${joinedChannel.name}. Audio and push-to-talk are not available yet.`
+                ? `Connected to ${joinedChannel.name}.`
                 : 'MeshRelay session connected. Agency channels loaded; audio is not available yet.';
+        } else if (reply.type === 'channel-switching') {
+            pendingChannel.value = reply.channel;
+            const targetChannel = channels.value.find((channel) => channel.id === reply.channel);
+            status.value = targetChannel ? 'Switching to ' + targetChannel.name + '…' : 'Switching MeshRelay channels…';
+        } else if (reply.type === 'channel-error') {
+            pendingChannel.value = undefined;
+            selectedChannel.value = currentChannel.value === undefined ? '' : String(currentChannel.value);
+            status.value = reply.message || 'MeshRelay could not change channels.';
         } else if (reply.type === 'session-error') {
             authenticated.value = false;
             busy.value = false;
             channels.value = [];
+            currentChannel.value = undefined;
+            selectedChannel.value = '';
+            pendingChannel.value = undefined;
             status.value = reply.message || 'The MeshRelay session disconnected. Sign in again.';
             socket?.close();
         } else {
             busy.value = false;
             authenticated.value = false;
             channels.value = [];
+            currentChannel.value = undefined;
+            selectedChannel.value = '';
+            pendingChannel.value = undefined;
             status.value = reply.message || 'MeshRelay sign-in failed.';
         }
     });
@@ -127,6 +171,9 @@ function signIn(): void {
         } else if (authenticated.value) {
             authenticated.value = false;
             channels.value = [];
+            currentChannel.value = undefined;
+            selectedChannel.value = '';
+            pendingChannel.value = undefined;
             status.value = 'Chatter session closed. Sign in again to reconnect.';
         }
     });
@@ -136,6 +183,9 @@ function clearState(): void {
     password.value = '';
     passwordVisible.value = false;
     channels.value = [];
+    currentChannel.value = undefined;
+    selectedChannel.value = '';
+    pendingChannel.value = undefined;
     authenticated.value = false;
     busy.value = false;
     socket?.close();
@@ -235,6 +285,33 @@ onBeforeUnmount(() => {
 
         <section
             v-if='channels.length > 0'
+            class='channel-control'
+        >
+            <label for='meshrelay-channel'>Switch agency channel</label>
+            <select
+                id='meshrelay-channel'
+                v-model='selectedChannel'
+                :disabled='!authenticated || pendingChannel !== undefined'
+                @change='switchChannel'
+            >
+                <option
+                    v-for='channel in channels'
+                    :key='channel.id'
+                    :value='String(channel.id)'
+                >
+                    {{ channel.name }}
+                </option>
+            </select>
+            <span
+                v-if='pendingChannel !== undefined'
+                aria-live='polite'
+            >
+                Waiting for MeshRelay to confirm the channel change…
+            </span>
+        </section>
+
+        <section
+            v-if='channels.length > 0'
             class='channel-roster'
             aria-label='MeshRelay agency channels'
         >
@@ -244,7 +321,7 @@ onBeforeUnmount(() => {
                     v-for='channel in channels'
                     :key='channel.id'
                 >
-                    {{ channel.name }} <span v-if='channel.id === 0'>(joined)</span>
+                    {{ channel.name }} <span v-if='channel.id === currentChannel'>(joined)</span>
                 </li>
             </ul>
         </section>
@@ -256,7 +333,9 @@ onBeforeUnmount(() => {
         >
             <strong>Account sign-in</strong>
             <span>{{ status }}</span>
-            <span v-if='authenticated'>Chatter is connected and has joined channel 1. Channel switching, audio, and push-to-talk are not available yet.</span>
+            <span v-if='authenticated'>
+                Audio and push-to-talk controls are not available yet.
+            </span>
         </aside>
     </section>
 </template>
@@ -356,6 +435,29 @@ onBeforeUnmount(() => {
 .channel-roster {
     display: grid;
     gap: 0.35rem;
+}
+
+.channel-control {
+    display: grid;
+    gap: 0.5rem;
+    max-width: 28rem;
+}
+
+.channel-control label {
+    font-weight: 600;
+}
+
+.channel-control select {
+    min-height: 2.75rem;
+    padding: 0.65rem 0.8rem;
+    border: 1px solid var(--bs-border-color, #adb5bd);
+    border-radius: 0.45rem;
+    font: inherit;
+}
+
+.channel-control select:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
 }
 
 .channel-roster ul {

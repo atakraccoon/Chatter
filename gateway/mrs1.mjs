@@ -278,6 +278,18 @@ export function parseChannelNames(packet) {
     return channels;
 }
 
+export function parseServerNotice(packet) {
+    if (packet.length < 1 || packet[0] !== 0x01) return undefined;
+    try {
+        const sender = readString(packet, 1);
+        const recipient = readString(packet, sender.next);
+        const content = readString(packet, recipient.next);
+        return { sender: sender.value, recipient: recipient.value, content: content.value };
+    } catch {
+        return undefined;
+    }
+}
+
 /** Performs the MRS1 regular-phone password sign-in and returns no password or verifier. */
 export async function authenticate({ host, port, serverFingerprint, agency, username, password }) {
     const cleanAgency = validateLoginField(agency, 'agency', 128);

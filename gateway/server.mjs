@@ -6,7 +6,8 @@ import {
     authenticate,
     createHeartbeatPacket,
     createJoinPacket,
-    parseChannelNames
+    parseChannelNames,
+    parseServerNotice
 } from './mrs1.mjs';
 
 const port = Number(process.env.CHATTER_GATEWAY_PORT || 8080);
@@ -58,11 +59,22 @@ webSockets.on('connection', (webSocket) => {
     let handled = false;
     let gatewaySession;
     let heartbeatTimer;
+    let pendingChannel;
+    let pendingChannelTimer;
+    let currentChannel = 0;
+    let availableChannels = [];
+    let availableChannelIds = new Set();
     const timer = setTimeout(() => {
         if (!handled) webSocket.close(1008, 'Send a sign-in request first');
     }, 10000);
+    const clearPendingChannel = () => {
+        clearTimeout(pendingChannelTimer);
+        pendingChannelTimer = undefined;
+        pendingChannel = undefined;
+    };
     const stopSession = () => {
         clearInterval(heartbeatTimer);
+        clearPendingChannel();
         const activeSession = gatewaySession;
         gatewaySession = undefined;
         if (activeSession) void activeSession.close();
@@ -97,9 +109,38 @@ webSockets.on('connection', (webSocket) => {
             });
             gatewaySession = result.session;
             gatewaySession.onPacket = (packet) => {
-                if (packet[0] !== 0x32 || webSocket.readyState !== 1) return;
+                if (webSocket.readyState !== 1) return;
                 const channels = parseChannelNames(packet);
-                if (channels) webSocket.send(JSON.stringify({ type: 'channels', channels, currentChannel: 0 }));
+                if (channels) {
+                    availableChannels = channels;
+                    availableChannelIds = new Set(channels.map((channel) => channel.id));
+                    if (pendingChannel !== undefined) {
+                        const requestedChannel = pendingChannel;
+                        clearPendingChannel();
+                        if (availableChannelIds.has(requestedChannel)) {
+                            currentChannel = requestedChannel;
+                        } else {
+                            webSocket.send(JSON.stringify({
+                                type: 'channel-error',
+                                channel: requestedChannel,
+                                message: 'MeshRelay did not confirm that channel. The previous channel is still selected.'
+                            }));
+                        }
+                    }
+                    webSocket.send(JSON.stringify({ type: 'channels', channels, currentChannel }));
+                    return;
+                }
+
+                const notice = parseServerNotice(packet);
+                if (notice && pendingChannel !== undefined) {
+                    const requestedChannel = pendingChannel;
+                    clearPendingChannel();
+                    webSocket.send(JSON.stringify({
+                        type: 'channel-error',
+                        channel: requestedChannel,
+                        message: notice.content || 'MeshRelay rejected the channel change.'
+                    }));
+                }
             };
             gatewaySession.onError = () => {
                 if (webSocket.readyState === 1) {
@@ -119,6 +160,63 @@ webSockets.on('connection', (webSocket) => {
             if (webSocket.readyState !== 1 || !gatewaySession) return;
             await gatewaySession.send(createHeartbeatPacket(username));
             if (webSocket.readyState !== 1 || !gatewaySession) return;
+            webSocket.on('message', (commandRaw, commandIsBinary) => {
+                if (commandIsBinary || webSocket.readyState !== 1) return;
+                let command;
+                try {
+                    command = JSON.parse(commandRaw.toString('utf8'));
+                } catch {
+                    return;
+                }
+                if (!command || command.type !== 'join-channel') return;
+                if (!Number.isInteger(command.channel) || !availableChannelIds.has(command.channel)) {
+                    webSocket.send(JSON.stringify({
+                        type: 'channel-error',
+                        message: 'Choose a channel from the MeshRelay agency channel list.'
+                    }));
+                    return;
+                }
+                if (pendingChannel !== undefined) {
+                    webSocket.send(JSON.stringify({
+                        type: 'channel-error',
+                        message: 'A channel change is already in progress.'
+                    }));
+                    return;
+                }
+                if (command.channel === currentChannel) {
+                    webSocket.send(JSON.stringify({
+                        type: 'channels',
+                        channels: availableChannels,
+                        currentChannel
+                    }));
+                    return;
+                }
+
+                pendingChannel = command.channel;
+                webSocket.send(JSON.stringify({ type: 'channel-switching', channel: command.channel }));
+                pendingChannelTimer = setTimeout(() => {
+                    const requestedChannel = pendingChannel;
+                    clearPendingChannel();
+                    if (requestedChannel !== undefined && webSocket.readyState === 1) {
+                        webSocket.send(JSON.stringify({
+                            type: 'channel-error',
+                            channel: requestedChannel,
+                            message: 'MeshRelay did not confirm the channel change. Check the selected channel and try again.'
+                        }));
+                    }
+                }, 5000);
+                void gatewaySession.send(createJoinPacket(username, command.channel)).catch(() => {
+                    if (pendingChannel !== command.channel) return;
+                    clearPendingChannel();
+                    if (webSocket.readyState === 1) {
+                        webSocket.send(JSON.stringify({
+                            type: 'channel-error',
+                            channel: command.channel,
+                            message: 'Chatter could not send the channel change to MeshRelay.'
+                        }));
+                    }
+                });
+            });
             heartbeatTimer = setInterval(() => {
                 if (gatewaySession) {
                     void gatewaySession.send(createHeartbeatPacket(username)).catch(() => {

@@ -4,7 +4,7 @@ Chatter is a build-time CloudTAK plugin plus a separate authentication gateway f
 
 ## MVP status
 
-The current slice provides a CloudTAK menu route, an enabled MeshRelay agency/username/password form, and a gateway that authenticates with MeshRelayServer v4.20's MRS1 UDP protocol. It keeps the encrypted session open, joins agency channel 1, sends heartbeats, and displays the agency's channel names. Channel switching, audio, and PTT are not implemented yet. The gateway must be deployed behind the CloudTAK HTTPS origin before the form can reach it.
+The current slice provides a CloudTAK menu route, an enabled MeshRelay agency/username/password form, and a gateway that authenticates with MeshRelayServer v4.20's MRS1 UDP protocol. It keeps the encrypted session open, joins agency channel 1, sends heartbeats, displays the agency's channel names, and lets the user switch channels. Audio and PTT are not implemented yet. The gateway must be deployed behind the CloudTAK HTTPS origin before the form can reach it.
 
 MeshRelay's guest browser page is not the chosen login flow. Directory-synced TAK Portal phone accounts also do not have a password, so a password-based pilot needs a locally managed MeshRelay phone account unless the provisioning design changes.
 
