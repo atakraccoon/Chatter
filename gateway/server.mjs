@@ -2,7 +2,12 @@
 
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
-import { authenticate } from './mrs1.mjs';
+import {
+    authenticate,
+    createHeartbeatPacket,
+    createJoinPacket,
+    parseChannelNames
+} from './mrs1.mjs';
 
 const port = Number(process.env.CHATTER_GATEWAY_PORT || 8080);
 const allowedOrigin = process.env.CHATTER_ALLOWED_ORIGIN;
@@ -51,9 +56,17 @@ http.on('upgrade', (request, socket, head) => {
 
 webSockets.on('connection', (webSocket) => {
     let handled = false;
+    let gatewaySession;
+    let heartbeatTimer;
     const timer = setTimeout(() => {
         if (!handled) webSocket.close(1008, 'Send a sign-in request first');
     }, 10000);
+    const stopSession = () => {
+        clearInterval(heartbeatTimer);
+        const activeSession = gatewaySession;
+        gatewaySession = undefined;
+        if (activeSession) void activeSession.close();
+    };
 
     webSocket.once('message', async (raw, isBinary) => {
         handled = true;
@@ -82,14 +95,37 @@ webSockets.on('connection', (webSocket) => {
                 username,
                 password
             });
+            gatewaySession = result.session;
+            gatewaySession.onPacket = (packet) => {
+                if (packet[0] !== 0x32 || webSocket.readyState !== 1) return;
+                const channels = parseChannelNames(packet);
+                if (channels) webSocket.send(JSON.stringify({ type: 'channels', channels, currentChannel: 0 }));
+            };
+            gatewaySession.onError = () => {
+                if (webSocket.readyState === 1) {
+                    webSocket.send(JSON.stringify({
+                        type: 'session-error',
+                        message: 'The MeshRelay session disconnected. Sign in again to reconnect.'
+                    }));
+                    webSocket.close(1011, 'MeshRelay session disconnected');
+                }
+            };
             webSocket.send(JSON.stringify({
                 type: 'authenticated',
                 message: result.message,
                 voiceAvailable: false
             }));
-            // This first slice only verifies credentials. It does not create a lasting voice session.
-            setTimeout(() => webSocket.close(1000, 'Sign-in checked; voice transport not yet available'), 1500);
+            await gatewaySession.send(createJoinPacket(username, 0));
+            await gatewaySession.send(createHeartbeatPacket(username));
+            heartbeatTimer = setInterval(() => {
+                if (gatewaySession) {
+                    void gatewaySession.send(createHeartbeatPacket(username)).catch(() => {
+                        if (webSocket.readyState === 1) webSocket.close(1011, 'MeshRelay heartbeat failed');
+                    });
+                }
+            }, 10000);
         } catch (error) {
+            stopSession();
             webSocket.send(JSON.stringify({
                 type: 'login-error',
                 message: error instanceof Error ? error.message : 'MeshRelay sign-in failed'
@@ -98,8 +134,14 @@ webSockets.on('connection', (webSocket) => {
         }
     });
 
-    webSocket.on('close', () => clearTimeout(timer));
-    webSocket.on('error', () => clearTimeout(timer));
+    webSocket.on('close', () => {
+        clearTimeout(timer);
+        stopSession();
+    });
+    webSocket.on('error', () => {
+        clearTimeout(timer);
+        stopSession();
+    });
 });
 
 http.listen(port, '0.0.0.0', () => {

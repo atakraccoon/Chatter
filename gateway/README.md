@@ -1,6 +1,6 @@
 # Chatter authentication gateway
 
-This is the first browser transport slice. It accepts one sign-in message over a WebSocket, verifies the exact request `Origin`, then performs MeshRelayServer v4.20's regular-client MRS1 password handshake over UDP 5000. It requires a configured server fingerprint and verifies both the MeshRelay server proof and the account proof. It returns only an authentication result; it does not send JOIN, maintain a live MeshRelay session, list channels, relay audio, or control PTT.
+The gateway accepts one sign-in message over a WebSocket, verifies the exact request `Origin`, then performs MeshRelayServer v4.20's regular-client MRS1 password handshake over UDP 5000. It requires a configured server fingerprint and verifies both the MeshRelay server proof and the account proof. After sign-in it maintains the encrypted UDP session, joins agency channel 1 using the MeshRelay username as callsign, sends a heartbeat every 10 seconds, and forwards agency channel names to the browser. It does not yet switch channels, relay audio, or control PTT.
 
 The gateway uses only the agency, username, and password entered for the MeshRelay phone account. It does not query Authentik, TAK Portal, LDAP, CloudTAK login, or any directory-sync integration. Use a locally managed MeshRelay phone account with a password; a directory-managed account without a password will be rejected by MeshRelay.
 
@@ -41,4 +41,4 @@ The gateway does not log request bodies or credentials, does not persist them, a
 
 ## Current behavior
 
-`authenticated` means MeshRelay accepted the regular phone-account password and the response proof checked against the MRS1 server identity and verifier. It does not mean that Chatter has a voice session. The gateway closes its UDP socket after verification. Channel roster, secure session maintenance, audio codecs, floor messages, and disconnect/sign-out behavior remain to be implemented before PTT works.
+`authenticated` means MeshRelay accepted the regular phone-account password and the response proof checked against the MRS1 server identity and verifier. The gateway then keeps the MRS1 session open, joins wire channel 0 (the first agency channel), sends heartbeats, and returns the agency channel names. Channel switching, audio codecs, floor messages, and PTT remain to be implemented.

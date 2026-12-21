@@ -4,7 +4,7 @@ Chatter is a build-time CloudTAK plugin plus a separate authentication gateway f
 
 ## MVP status
 
-The current slice provides a CloudTAK menu route, an enabled MeshRelay agency/username/password form, and a gateway that verifies regular-account credentials using MeshRelayServer v4.20's MRS1 UDP protocol. It does not keep a voice session open or relay channels, audio, or PTT yet. The gateway must be deployed behind the CloudTAK HTTPS origin before the form can reach it.
+The current slice provides a CloudTAK menu route, an enabled MeshRelay agency/username/password form, and a gateway that authenticates with MeshRelayServer v4.20's MRS1 UDP protocol. It keeps the encrypted session open, joins agency channel 1, sends heartbeats, and displays the agency's channel names. Channel switching, audio, and PTT are not implemented yet. The gateway must be deployed behind the CloudTAK HTTPS origin before the form can reach it.
 
 MeshRelay's guest browser page is not the chosen login flow. Directory-synced TAK Portal phone accounts also do not have a password, so a password-based pilot needs a locally managed MeshRelay phone account unless the provisioning design changes.
 
@@ -12,7 +12,7 @@ MeshRelay's guest browser page is not the chosen login flow. Directory-synced TA
 
 - `index.ts`: CloudTAK plugin entry, menu and route lifecycle.
 - `lib/VoicePanel.vue`: Chatter sign-in/status screen.
-- `gateway/`: isolated MRS1 login-verification service and deployment notes.
+- `gateway/`: MRS1 WebSocket and encrypted UDP session gateway with deployment notes.
 - `VM-DEPLOY.md`: exact deployment and repeat-update steps for this VM.
 - `server/SESSION-CONTRACT.md`: gateway and future live-session requirements.
 - `BUILD.md`: CloudTAK rebuild and private GitHub access guidance.

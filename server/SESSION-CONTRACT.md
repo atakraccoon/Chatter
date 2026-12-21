@@ -1,6 +1,6 @@
 # MeshRelay regular-client sign-in and browser transport
 
-This is the contract for Chatter's separate MeshRelay phone-account login. The first gateway slice is implemented under `gateway/`: it accepts a one-time browser sign-in and verifies the MeshRelay MRS1 proof. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization. The gateway does not yet keep a voice session open or carry audio.
+This is the contract for Chatter's separate MeshRelay phone-account login. The gateway under `gateway/` accepts a browser sign-in, verifies the MeshRelay MRS1 proof, maintains the encrypted UDP session, joins agency channel 1, sends heartbeats, and forwards channel names. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization. Audio and PTT are not implemented yet.
 
 ## Authentication facts
 
@@ -14,8 +14,8 @@ This is the contract for Chatter's separate MeshRelay phone-account login. The f
 1. The Voice panel asks for MeshRelay agency, username, and password. The MeshRelay server address is the configured deployment endpoint.
 2. The browser connects to same-origin `/chatter/ws` over WSS and sends one login message. The password is cleared from Vue state after the send and is never written to browser storage or application logs.
 3. The gateway checks the exact `Origin`, validates the configured pinned MeshRelay server identity, and performs MRS1 password sign-in over UDP.
-4. The gateway returns only a verified/rejected result and closes the UDP socket. It does not issue a reusable bearer token.
-5. A later voice-session implementation must maintain the MRS1 session and enforce MeshRelay's channel and floor authorization while relaying audio.
+4. The gateway returns a verified result and maintains the UDP session for the lifetime of the browser WebSocket. It sends JOIN for wire channel 0, sends heartbeats every 10 seconds, and closes the session on browser disconnect. It does not issue a reusable bearer token.
+5. The gateway sends agency channel names to the panel. Future channel switching and audio must preserve MeshRelay's channel and floor authorization.
 
 ## Browser transport decision
 

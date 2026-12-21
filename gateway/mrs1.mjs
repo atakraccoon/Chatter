@@ -21,6 +21,11 @@ const AUTH = 0x42;
 const AUTH_REPLY = 0x43;
 const RETRY = 0x45;
 const VERSION = 1;
+const SEC_DATA = 0x44;
+const HEARTBEAT = 0x02;
+const JOIN = 0x03;
+const LEAVE = 0x04;
+const CHANNEL_NAMES = 0x32;
 const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
 const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
 
@@ -149,6 +154,130 @@ function parseAuthReply(packet, keys) {
     return { session, message };
 }
 
+function sessionNonce(counter) {
+    const nonce = Buffer.alloc(12);
+    nonce.writeUInt32BE(counter, 8);
+    return nonce;
+}
+
+class MRS1Session {
+    constructor(socket, id, clientKey, serverKey) {
+        this.socket = socket;
+        this.id = id;
+        this.clientKey = clientKey;
+        this.serverKey = serverKey;
+        this.sendCounter = 0;
+        this.receiveHigh = 0;
+        this.receiveCounters = new Set();
+        this.closed = false;
+        this.closePromise = undefined;
+        this.onPacket = () => {};
+        this.onError = () => {};
+        this.handleMessage = (packet) => {
+            if (packet.length < 25 || packet[0] !== SEC_DATA || packet.readUInt32BE(1) !== this.id) return;
+            const counter = packet.readUInt32BE(5);
+            if (counter === 0 || (counter <= this.receiveHigh && this.receiveHigh - counter >= 64) || this.receiveCounters.has(counter)) return;
+
+            let inner;
+            try {
+                inner = open(this.serverKey, sessionNonce(counter), packet.subarray(9), packet.subarray(0, 9));
+            } catch {
+                return;
+            }
+            if (counter > this.receiveHigh) {
+                this.receiveHigh = counter;
+                const oldestAccepted = counter - 63;
+                for (const seenCounter of this.receiveCounters) {
+                    if (seenCounter < oldestAccepted) this.receiveCounters.delete(seenCounter);
+                }
+            }
+            this.receiveCounters.add(counter);
+            if (inner.length > 0) this.onPacket(inner);
+        };
+        this.handleError = (error) => {
+            if (this.closed) return;
+            this.onError(error);
+            void this.close(false);
+        };
+        socket.on('message', this.handleMessage);
+        socket.on('error', this.handleError);
+    }
+
+    encode(inner) {
+        this.sendCounter += 1;
+        if (this.sendCounter >= 0x80000000 || this.sendCounter === 0) {
+            throw new Error('MeshRelay session needs to sign in again');
+        }
+        const header = Buffer.alloc(9);
+        header[0] = SEC_DATA;
+        header.writeUInt32BE(this.id, 1);
+        header.writeUInt32BE(this.sendCounter, 5);
+        return Buffer.concat([header, seal(this.clientKey, sessionNonce(this.sendCounter), inner, header)]);
+    }
+
+    send(inner) {
+        if (this.closed) return Promise.reject(new Error('MeshRelay session is closed'));
+        return new Promise((resolve, reject) => {
+            try {
+                this.socket.send(this.encode(inner), (error) => error ? reject(error) : resolve());
+            } catch (error) {
+                reject(error);
+            }
+        });
+    }
+
+    close(sendLeave = true) {
+        if (this.closePromise) return this.closePromise;
+        this.closed = true;
+        this.socket.off('message', this.handleMessage);
+        this.socket.off('error', this.handleError);
+        this.closePromise = (async () => {
+            if (sendLeave) {
+                try {
+                    const leave = this.encode(Buffer.from([LEAVE]));
+                    await new Promise((resolve) => this.socket.send(leave, () => resolve()));
+                } catch {
+                    // The session may already be gone; closing the UDP socket is still safe.
+                }
+            }
+            try {
+                this.socket.close();
+            } catch {
+                // A failed connect can leave the socket unbound.
+            }
+        })();
+        return this.closePromise;
+    }
+}
+
+export function createJoinPacket(callsign, channel) {
+    const channelBytes = Buffer.alloc(4);
+    channelBytes.writeInt32BE(channel, 0);
+    return Buffer.concat([Buffer.from([JOIN]), putString(callsign), channelBytes]);
+}
+
+export function createHeartbeatPacket(callsign) {
+    return Buffer.concat([Buffer.from([HEARTBEAT]), putString(callsign)]);
+}
+
+export function parseChannelNames(packet) {
+    if (packet.length < 3 || packet[0] !== CHANNEL_NAMES) return undefined;
+    const count = packet.readUInt16BE(1);
+    if (count > 256) return undefined;
+    const channels = [];
+    let offset = 3;
+    try {
+        for (let id = 0; id < count; id += 1) {
+            const parsed = readString(packet, offset);
+            channels.push({ id, name: parsed.value || `Channel ${id + 1}` });
+            offset = parsed.next;
+        }
+    } catch {
+        return undefined;
+    }
+    return channels;
+}
+
 /** Performs the MRS1 regular-phone password sign-in and returns no password or verifier. */
 export async function authenticate({ host, port, serverFingerprint, agency, username, password }) {
     const cleanAgency = validateLoginField(agency, 'agency', 128);
@@ -162,6 +291,7 @@ export async function authenticate({ host, port, serverFingerprint, agency, user
 
     const pinnedServerFingerprint = Buffer.from(serverFingerprint, 'hex');
     const socket = dgram.createSocket('udp4');
+    let keepSession = false;
     try {
         await new Promise((resolve, reject) => {
             socket.once('error', reject);
@@ -273,13 +403,21 @@ export async function authenticate({ host, port, serverFingerprint, agency, user
             serverKey,
             authMessage
         });
-        return { authenticated: true, message: parsed.message };
+        const session = new MRS1Session(
+            socket,
+            parsed.session,
+            expand(prk, 'MRS1 data c2s', th3),
+            expand(prk, 'MRS1 data s2c', th3)
+        );
+        keepSession = true;
+        return { authenticated: true, message: parsed.message, session };
     } finally {
-        // The first gateway slice validates sign-in only; it does not keep a MeshRelay voice session open.
-        try {
-            socket.close();
-        } catch {
-            // A failed DNS lookup or UDP connect can leave the socket unbound.
+        if (!keepSession) {
+            try {
+                socket.close();
+            } catch {
+                // A failed DNS lookup or UDP connect can leave the socket unbound.
+            }
         }
         // Strings cannot be overwritten in JavaScript. Callers must drop all references promptly.
     }

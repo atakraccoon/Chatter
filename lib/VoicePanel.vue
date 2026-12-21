@@ -5,6 +5,13 @@ type GatewayMessage = {
     type?: string;
     message?: string;
     voiceAvailable?: boolean;
+    channels?: ChannelOption[];
+    currentChannel?: number;
+};
+
+type ChannelOption = {
+    id: number;
+    name: string;
 };
 
 const agency = ref('');
@@ -14,6 +21,7 @@ const passwordVisible = ref(false);
 const passwordInputType = computed(() => passwordVisible.value ? 'text' : 'password');
 const busy = ref(false);
 const authenticated = ref(false);
+const channels = ref<ChannelOption[]>([]);
 const status = ref('Enter your regular MeshRelay phone-account credentials.');
 let socket: WebSocket | undefined;
 
@@ -82,10 +90,23 @@ function signIn(): void {
             busy.value = false;
             status.value = reply.voiceAvailable
                 ? 'MeshRelay account authenticated.'
-                : 'MeshRelay account verified. Voice controls are the next development step.';
+                : 'MeshRelay session connected. Loading agency channels; audio is not available yet.';
+        } else if (reply.type === 'channels') {
+            channels.value = reply.channels || [];
+            const joinedChannel = channels.value.find((channel) => channel.id === (reply.currentChannel ?? 0));
+            status.value = joinedChannel
+                ? `Connected to ${joinedChannel.name}. Audio and push-to-talk are not available yet.`
+                : 'MeshRelay session connected. Agency channels loaded; audio is not available yet.';
+        } else if (reply.type === 'session-error') {
+            authenticated.value = false;
+            busy.value = false;
+            channels.value = [];
+            status.value = reply.message || 'The MeshRelay session disconnected. Sign in again.';
+            socket?.close();
         } else {
             busy.value = false;
             authenticated.value = false;
+            channels.value = [];
             status.value = reply.message || 'MeshRelay sign-in failed.';
         }
     });
@@ -103,6 +124,10 @@ function signIn(): void {
         busy.value = false;
         if (!authenticated.value && status.value === 'Checking your MeshRelay account…') {
             status.value = 'Chatter closed the sign-in connection before returning a result.';
+        } else if (authenticated.value) {
+            authenticated.value = false;
+            channels.value = [];
+            status.value = 'Chatter session closed. Sign in again to reconnect.';
         }
     });
 }
@@ -110,6 +135,7 @@ function signIn(): void {
 function clearState(): void {
     password.value = '';
     passwordVisible.value = false;
+    channels.value = [];
     authenticated.value = false;
     busy.value = false;
     socket?.close();
@@ -206,6 +232,22 @@ onBeforeUnmount(() => {
                 Clear sign-in
             </button>
         </form>
+
+        <section
+            v-if='channels.length > 0'
+            class='channel-roster'
+            aria-label='MeshRelay agency channels'
+        >
+            <strong>Agency channels</strong>
+            <ul>
+                <li
+                    v-for='channel in channels'
+                    :key='channel.id'
+                >
+                    {{ channel.name }} <span v-if='channel.id === 0'>(joined)</span>
+                </li>
+            </ul>
+        </section>
 
         <aside
             class='signin-status'
@@ -309,5 +351,15 @@ onBeforeUnmount(() => {
 
 .signin-status strong {
     color: var(--bs-body-color, inherit);
+}
+
+.channel-roster {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.channel-roster ul {
+    margin: 0;
+    padding-inline-start: 1.25rem;
 }
 </style>

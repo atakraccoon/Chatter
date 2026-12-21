@@ -94,7 +94,7 @@ sudo --preserve-env=SSH_AUTH_SOCK docker compose --progress=plain build --no-cac
 sudo docker compose up -d api
 ```
 
-`--no-cache` makes CloudTAK fetch the pinned plugin commit instead of reusing the earlier `git clone` layer. Confirm **Chatter** appears in CloudTAK. The sign-in screen can verify credentials only; voice remains unavailable until live MRS1 session maintenance and channel/audio/PTT relay are implemented.
+`--no-cache` makes CloudTAK fetch the pinned plugin commit instead of reusing the earlier `git clone` layer. Confirm **Chatter** appears in CloudTAK. Sign-in now keeps an MRS1 session open, joins the first agency channel, and displays channel names. Audio and push-to-talk are still under development.
 
 ## Future Chatter updates
 
@@ -103,7 +103,7 @@ For every update, I will provide the exact new commit SHA and the VM commands. T
 1. Update `WEB_PLUGINS` in `/home/takwerx/CloudTAK/.env` to `git@github.com:atakraccoon/Chatter.git#<new-commit-sha>`.
 2. Run `sudo --preserve-env=SSH_AUTH_SOCK docker compose --progress=plain build --no-cache --ssh default api` from `/home/takwerx/CloudTAK`.
 3. After the build succeeds, run `sudo docker compose up -d api`.
-4. If gateway files changed, update `/home/ubuntu/Chatter` to the same commit and run `sudo docker compose --project-name chatter-gateway up -d --build` from `/home/ubuntu/Chatter/gateway`. Leave the existing `gateway/.env` in place.
+4. If gateway files changed, update `/home/ubuntu/Chatter` to the same commit and run `sudo docker compose --project-name chatter-gateway up -d --build --force-recreate` from `/home/ubuntu/Chatter/gateway`. Leave the existing `gateway/.env` in place.
 5. Check the gateway with `curl --fail http://127.0.0.1:8781/healthz` and check its logs with `sudo docker compose --project-name chatter-gateway logs --tail=100`.
 
 Do not overwrite or commit the VM's `gateway/.env`; it contains deployment-specific settings.
