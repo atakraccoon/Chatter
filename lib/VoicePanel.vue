@@ -132,7 +132,9 @@ function audioCallbacks() {
         onAudioFrame(frame: Uint8Array) {
             if (!pttHeld.value || !floorGranted.value || socket?.readyState !== WebSocket.OPEN) return;
             try {
-                socket.send(frame);
+                const packet = new ArrayBuffer(frame.byteLength);
+                new Uint8Array(packet).set(frame);
+                socket.send(packet);
             } catch {
                 releasePtt();
                 audioStatus.value = 'The voice connection closed while sending audio.';
