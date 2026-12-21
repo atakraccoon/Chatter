@@ -44,14 +44,13 @@ The plugin uses a separate MeshRelay sign-in and does not use a dashboard sessio
 
 ## Work sequence
 
-1. Set up a pilot MeshRelay phone account with a password, or choose another provisioning model. Current TAK Portal directory-synced accounts cannot authenticate with a password.
+1. Set up a locally managed MeshRelay phone account with a password for the pilot. Chatter does not use or change TAK Portal directory sync.
 2. Extend the Chatter gateway to maintain the regular MRS1 session and relay approved MeshRelay packets over WSS.
 3. Add channel roster, audio, floor control, connect/reconnect, and disconnect behavior. Do not persist the password.
 4. Package the plugin and any private server-side changes for the InfraTAK-managed build. Verify how that build retrieves a private GitHub repo before deployment, then document update/reapplication steps.
 
 ## Open decisions
 
-- Whether the first pilot can use a locally managed MeshRelay phone account with a password, separate from the directory-synced TAK Portal accounts.
 - How the gateway will maintain MRS1 sessions and map allowed channels into Chatter.
 - Which MeshRelay channels should be visible to each account, and which accounts may transmit.
 - Exact browser/mobile support requirements, including background behavior on mobile.

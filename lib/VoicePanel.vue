@@ -131,6 +131,9 @@ onBeforeUnmount(() => {
         <p>
             Sign in with a regular MeshRelay phone account. These credentials are separate from your CloudTAK sign-in.
         </p>
+        <p class='account-note'>
+            Use a locally managed MeshRelay account with its own password. Chatter does not sign in through Authentik, TAK Portal, or directory sync.
+        </p>
 
         <form
             class='signin-form'
@@ -219,6 +222,11 @@ onBeforeUnmount(() => {
 
 .signin-form label {
     font-weight: 600;
+}
+
+.account-note {
+    margin: 0;
+    color: var(--bs-secondary-color, #6c757d);
 }
 
 .signin-form input,

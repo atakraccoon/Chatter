@@ -1,6 +1,8 @@
 # Chatter authentication gateway
 
-This is the first browser transport slice. It accepts one sign-in message over a WebSocket, verifies the exact request `Origin`, then performs MeshRelayServer v4.20's regular-client MRS1 password handshake over UDP 5000. It requires a configured server public key and verifies both the MeshRelay server proof and the account proof. It returns only an authentication result; it does not send JOIN, maintain a live MeshRelay session, list channels, relay audio, or control PTT.
+This is the first browser transport slice. It accepts one sign-in message over a WebSocket, verifies the exact request `Origin`, then performs MeshRelayServer v4.20's regular-client MRS1 password handshake over UDP 5000. It requires a configured server fingerprint and verifies both the MeshRelay server proof and the account proof. It returns only an authentication result; it does not send JOIN, maintain a live MeshRelay session, list channels, relay audio, or control PTT.
+
+The gateway uses only the agency, username, and password entered for the MeshRelay phone account. It does not query Authentik, TAK Portal, LDAP, CloudTAK login, or any directory-sync integration. Use a locally managed MeshRelay phone account with a password; a directory-managed account without a password will be rejected by MeshRelay.
 
 ## Configuration
 
@@ -15,7 +17,7 @@ The fingerprint is mandatory. The gateway does not trust an unverified first con
 
 ## Run behind the existing HTTPS proxy
 
-From this directory, create the local env file and fill the server-key value:
+From this directory, create the local env file and fill the server-fingerprint value:
 
 ```sh
 cp .env.example .env
@@ -23,7 +25,7 @@ nano .env
 docker compose up -d --build
 ```
 
-The container publishes only `127.0.0.1:8781` on the host. Add a WebSocket reverse-proxy rule for `/chatter/ws` on the CloudTAK HTTPS site to `127.0.0.1:8781`; keep the gateway port loopback-only. Do not expose port 8781 to the public internet. The route must preserve the `/chatter/ws` path and WebSocket upgrade headers.
+The container publishes only `127.0.0.1:8781` on the host. Add a WebSocket reverse-proxy rule for `/chatter/ws` on the CloudTAK HTTPS site to `127.0.0.1:8781`; keep the gateway port loopback-only. Do not expose port 8781 to the public internet. The route must preserve the `/chatter/ws` path and WebSocket upgrade headers. The project-specific VM steps are in [VM-DEPLOY.md](../VM-DEPLOY.md).
 
 The gateway expects exactly one HTTPS `Origin`, configured by `CHATTER_ALLOWED_ORIGIN`. Browser traffic must reach it through the TLS reverse proxy. `/healthz` returns only basic readiness and reports `voiceAvailable: false`.
 

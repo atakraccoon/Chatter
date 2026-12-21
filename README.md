@@ -13,6 +13,7 @@ MeshRelay's guest browser page is not the chosen login flow. Directory-synced TA
 - `index.ts`: CloudTAK plugin entry, menu and route lifecycle.
 - `lib/VoicePanel.vue`: Chatter sign-in/status screen.
 - `gateway/`: isolated MRS1 login-verification service and deployment notes.
+- `VM-DEPLOY.md`: exact deployment and repeat-update steps for this VM.
 - `server/SESSION-CONTRACT.md`: gateway and future live-session requirements.
 - `BUILD.md`: CloudTAK rebuild and private GitHub access guidance.
 
