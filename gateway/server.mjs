@@ -345,10 +345,13 @@ webSockets.on('connection', (webSocket) => {
                 const audio = parseAudioPacket(packet);
                 if (audio && !inboundAudioSummaryLogged) {
                     inboundAudioSummaryLogged = true;
-                    console.info(`[chatter-gateway] Incoming audio parsed codec=0x${audio.codec.toString(16).padStart(2, '0')} bytes=${audio.audioData.length} joined=${joinConfirmed} sameCallsign=${audio.username === sessionCallsign}`);
+                    console.info(`[chatter-gateway] Incoming audio parsed wireType=0x${packet[0].toString(16).padStart(2, '0')} codec=0x${audio.codec.toString(16).padStart(2, '0')} bytes=${audio.audioData.length} joined=${joinConfirmed} sameCallsign=${audio.username === sessionCallsign}`);
                 }
                 if (audio && joinConfirmed && audio.username !== sessionCallsign) {
-                    webSocket.send(packet, { binary: true });
+                    const browserPacket = packet[0] === 0x13
+                        ? createAudioPacket(audio.username, audio.codec, audio.audioData)
+                        : packet;
+                    webSocket.send(browserPacket, { binary: true });
                 }
             };
             gatewaySession.onError = () => {

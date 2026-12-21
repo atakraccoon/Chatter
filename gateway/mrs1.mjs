@@ -27,6 +27,8 @@ const JOIN = 0x03;
 const LEAVE = 0x04;
 const AUDIO_PCM = 0x00;
 const AUDIO_OPUS = 0x10;
+const AUDIO_RTP = 0x13;
+const RTP_HEADER_LENGTH = 12;
 const FLOOR_REQUEST = 0x20;
 const FLOOR_GRANTED = 0x21;
 const FLOOR_DENIED = 0x22;
@@ -306,16 +308,21 @@ export function createAudioPacket(callsign, codec, audioData) {
 }
 
 export function parseAudioPacket(packet) {
-    if (packet.length < 7 || (packet[0] !== AUDIO_PCM && packet[0] !== AUDIO_OPUS)) return undefined;
+    const isRtpOpus = packet[0] === AUDIO_RTP;
+    if (isRtpOpus && packet.length < 1 + RTP_HEADER_LENGTH + 7) return undefined;
+    if (!isRtpOpus && packet.length < 7) return undefined;
+    if (!isRtpOpus && packet[0] !== AUDIO_PCM && packet[0] !== AUDIO_OPUS) return undefined;
     try {
-        const username = readString(packet, 1);
+        const bodyOffset = isRtpOpus ? 1 + RTP_HEADER_LENGTH : 1;
+        const username = readString(packet, bodyOffset);
         if (username.next + 4 > packet.length) return undefined;
         const audioLength = packet.readInt32BE(username.next);
         const audioStart = username.next + 4;
         if (audioLength < 1 || audioLength > 4000 || audioStart + audioLength !== packet.length) return undefined;
-        if (packet[0] === AUDIO_PCM && audioLength % 2 !== 0) return undefined;
+        const codec = isRtpOpus ? AUDIO_OPUS : packet[0];
+        if (codec === AUDIO_PCM && audioLength % 2 !== 0) return undefined;
         return {
-            codec: packet[0],
+            codec,
             username: username.value,
             audioData: packet.subarray(audioStart)
         };
