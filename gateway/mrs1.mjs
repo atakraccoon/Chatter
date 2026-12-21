@@ -181,19 +181,36 @@ class MRS1Session {
         this.sendCounter = 0;
         this.receiveHigh = 0;
         this.receiveCounters = new Set();
+        this.reportedReceiveReasons = new Set();
         this.closed = false;
         this.closePromise = undefined;
         this.onPacket = () => {};
         this.onError = () => {};
+        this.reportReceiveReason = (reason, packetLength) => {
+            if (this.reportedReceiveReasons.has(reason)) return;
+            this.reportedReceiveReasons.add(reason);
+            console.info(`[chatter-gateway] MeshRelay UDP ${reason}; bytes=${packetLength}`);
+        };
         this.handleMessage = (packet) => {
-            if (packet.length < 25 || packet[0] !== SEC_DATA || packet.readUInt32BE(1) !== this.id) return;
+            if (packet.length < 25 || packet[0] !== SEC_DATA) {
+                this.reportReceiveReason('ignored non-session datagram', packet.length);
+                return;
+            }
+            if (packet.readUInt32BE(1) !== this.id) {
+                this.reportReceiveReason('ignored datagram for another session', packet.length);
+                return;
+            }
             const counter = packet.readUInt32BE(5);
-            if (counter === 0 || (counter <= this.receiveHigh && this.receiveHigh - counter >= 64) || this.receiveCounters.has(counter)) return;
+            if (counter === 0 || (counter <= this.receiveHigh && this.receiveHigh - counter >= 64) || this.receiveCounters.has(counter)) {
+                this.reportReceiveReason('ignored duplicate or out-of-window session counter', packet.length);
+                return;
+            }
 
             let inner;
             try {
                 inner = open(this.serverKey, sessionNonce(counter), packet.subarray(9), packet.subarray(0, 9));
             } catch {
+                this.reportReceiveReason('rejected session authentication tag', packet.length);
                 return;
             }
             if (counter > this.receiveHigh) {
