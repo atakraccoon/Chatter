@@ -10,6 +10,7 @@ type GatewayMessage = {
 const agency = ref('');
 const username = ref('');
 const password = ref('');
+const passwordVisible = ref(false);
 const busy = ref(false);
 const authenticated = ref(false);
 const status = ref('Enter your regular MeshRelay phone-account credentials.');
@@ -33,6 +34,7 @@ function signIn(): void {
     }
 
     password.value = '';
+    passwordVisible.value = false;
     busy.value = true;
     authenticated.value = false;
     status.value = 'Checking your MeshRelay account…';
@@ -106,6 +108,7 @@ function signIn(): void {
 
 function clearState(): void {
     password.value = '';
+    passwordVisible.value = false;
     authenticated.value = false;
     busy.value = false;
     socket?.close();
@@ -115,6 +118,7 @@ function clearState(): void {
 
 onBeforeUnmount(() => {
     password.value = '';
+    passwordVisible.value = false;
     socket?.close();
 });
 </script>
@@ -162,15 +166,27 @@ onBeforeUnmount(() => {
             >
 
             <label for='meshrelay-password'>Password</label>
-            <input
-                id='meshrelay-password'
-                v-model='password'
-                type='password'
-                autocomplete='current-password'
-                placeholder='MeshRelay password'
-                :disabled='busy || authenticated'
-                required
-            >
+            <div class='password-control'>
+                <input
+                    id='meshrelay-password'
+                    v-model='password'
+                    :type='passwordVisible ? "text" : "password"'
+                    autocomplete='current-password'
+                    placeholder='MeshRelay password'
+                    :disabled='busy || authenticated'
+                    required
+                >
+                <button
+                    type='button'
+                    class='password-toggle'
+                    :aria-pressed='passwordVisible'
+                    :aria-label='passwordVisible ? "Hide password" : "Show password"'
+                    :disabled='busy || authenticated'
+                    @click='passwordVisible = !passwordVisible'
+                >
+                    {{ passwordVisible ? 'Hide' : 'Show' }}
+                </button>
+            </div>
 
             <button
                 v-if='!authenticated'
@@ -236,6 +252,32 @@ onBeforeUnmount(() => {
     border: 1px solid var(--bs-border-color, #adb5bd);
     border-radius: 0.45rem;
     font: inherit;
+}
+
+.password-control {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.password-control input {
+    flex: 1;
+    min-width: 0;
+}
+
+.password-toggle {
+    min-width: 4.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bs-border-color, #adb5bd);
+    border-radius: 0.45rem;
+    color: var(--bs-body-color, #212529);
+    background: var(--bs-body-bg, #fff);
+    font: inherit;
+    cursor: pointer;
+}
+
+.password-toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
 }
 
 .signin-form input:disabled,

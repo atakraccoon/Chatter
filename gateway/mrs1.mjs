@@ -57,7 +57,7 @@ function x25519Private(raw) {
 }
 
 function rawPublic(key) {
-    return createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32);
+    return key.export({ format: 'der', type: 'spki' }).subarray(-32);
 }
 
 function seal(key, nonce, plaintext, aad) {
