@@ -1,6 +1,6 @@
 # MeshRelay regular-client sign-in and browser transport
 
-This is the contract for Chatter's separate MeshRelay phone-account login. The gateway under `gateway/` accepts a browser sign-in, verifies the MeshRelay MRS1 proof, maintains the encrypted UDP session, joins agency channel 1, sends heartbeats, forwards channel names, and changes to a listed agency channel when asked by the panel. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization. Audio and PTT are not implemented yet.
+This is the contract for Chatter's separate MeshRelay phone-account login and voice session. The gateway under `gateway/` accepts a browser sign-in, verifies the MeshRelay MRS1 proof, maintains the encrypted UDP session, joins agency channel 1, sends heartbeats, forwards channel names and audio, handles floor requests, and changes to a listed agency channel when asked by the panel. It does not trust CloudTAK login, dashboard SSO, or guest-event identity as MeshRelay voice authorization.
 
 ## Authentication facts
 
@@ -11,19 +11,25 @@ This is the contract for Chatter's separate MeshRelay phone-account login. The g
 
 ## Sign-in flow
 
-1. The Voice panel asks for MeshRelay agency, username, and password. The MeshRelay server address is the configured deployment endpoint.
+1. The Voice panel asks for MeshRelay agency, username, password, and an optional callsign. A blank callsign defaults to username. MeshRelay checks custom callsign ownership when the client joins.
 2. The browser connects to same-origin `/chatter/ws` over WSS and sends one login message. The password is cleared from Vue state after the send and is never written to browser storage or application logs.
 3. The gateway checks the exact `Origin`, validates the configured pinned MeshRelay server identity, and performs MRS1 password sign-in over UDP.
 4. The gateway returns a verified result and maintains the UDP session for the lifetime of the browser WebSocket. It sends JOIN for wire channel 0, sends heartbeats every 10 seconds, and closes the session on browser disconnect. It does not issue a reusable bearer token.
-5. The gateway sends agency channel names to the panel. Channel switching sends a new MeshRelay JOIN using a channel id from that list; the panel waits for MeshRelay's channel-name response before updating the joined-channel state. Audio must preserve MeshRelay's channel and floor authorization.
+5. The gateway sends agency channel names to the panel. Channel switching sends a new MeshRelay JOIN using a channel id from that list; the panel waits for MeshRelay's channel-name response before updating the joined-channel state.
+6. The user explicitly enables the microphone. The browser captures 20 ms, 32 kHz mono PCM frames with an AudioWorklet. On PTT down, the gateway requests MeshRelay's floor and forwards frames only after the matching callsign receives an unqueued grant. PTT up, backgrounding, channel switch, disconnect, denial, and preemption stop capture and release the floor.
+7. The gateway forwards received PCM and Opus packets to the browser AudioWorklet playback queue. Opus playback depends on WebCodecs support. Every browser connection has its own authenticated MRS1 session; MeshRelay arbitrates who may transmit.
 
 ## Browser transport decision
 
 The v4.20 server documentation describes MRS1 on UDP for regular clients and `/ws/guest` for guest browsers. It does not document authenticated regular-client sign-in over WebSocket. A web browser cannot open a raw UDP socket, so the browser cannot directly implement the documented phone transport.
 
-The project selected a **voice gateway** to avoid changing MeshRelayServer. The implemented first slice handles the regular MRS1 login proof only. It accepts the configured CloudTAK origin over WSS, requires a pinned MeshRelay server key, and sends no guest-event code or dashboard credential.
+The project selected a **voice gateway** to avoid changing MeshRelayServer. It accepts the configured CloudTAK origin over WSS, requires a pinned MeshRelay server key, and sends no guest-event code or dashboard credential.
 
-The next gateway slice must implement audio and floor messages. MeshRelay account permissions and floor control must remain authoritative. The tested `/ws/guest` endpoint does not satisfy this contract.
+MeshRelay account permissions and floor control remain authoritative. The tested `/ws/guest` endpoint does not satisfy this contract.
+
+## Browser audio constraints
+
+Microphone permission is requested only after an explicit user click. The media stream is kept open while the user stays signed in; audio playback uses the browser's normal output. Chatter uses an AudioWorklet for capture and playback and offers microphone selection where multiple inputs are available. The plugin can continue a live media stream in browsers that allow background capture, but browser and operating-system policies can suspend hidden pages or microphone capture. Chatter releases PTT on visibility loss or focus loss to prevent a stuck transmission. Reliable lock-screen/background PTT needs a native or platform-specific integration.
 
 ## Account provisioning blocker
 

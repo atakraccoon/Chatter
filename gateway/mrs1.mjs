@@ -25,6 +25,14 @@ const SEC_DATA = 0x44;
 const HEARTBEAT = 0x02;
 const JOIN = 0x03;
 const LEAVE = 0x04;
+const AUDIO_PCM = 0x00;
+const AUDIO_OPUS = 0x10;
+const FLOOR_REQUEST = 0x20;
+const FLOOR_GRANTED = 0x21;
+const FLOOR_DENIED = 0x22;
+const FLOOR_PREEMPTED = 0x23;
+const FLOOR_IDLE = 0x24;
+const FLOOR_TAKEN = 0x25;
 const CHANNEL_NAMES = 0x32;
 const X25519_SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
 const X25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
@@ -130,6 +138,10 @@ function validateLoginField(value, label, maxBytes) {
         }
     }
     return value;
+}
+
+export function validateCallsign(value) {
+    return validateLoginField(value, 'callsign', 64);
 }
 
 function parseAuthReply(packet, keys) {
@@ -258,6 +270,84 @@ export function createJoinPacket(callsign, channel) {
 
 export function createHeartbeatPacket(callsign) {
     return Buffer.concat([Buffer.from([HEARTBEAT]), putString(callsign)]);
+}
+
+export function createFloorRequestPacket(channel, callsign, priority) {
+    const channelBytes = Buffer.allocUnsafe(4);
+    channelBytes.writeInt32BE(channel, 0);
+    return Buffer.concat([Buffer.from([FLOOR_REQUEST]), channelBytes, putString(callsign), Buffer.from([priority])]);
+}
+
+export function createAudioPacket(callsign, codec, audioData) {
+    if (codec !== AUDIO_PCM && codec !== AUDIO_OPUS) throw new Error('Unsupported MeshRelay audio codec');
+    if (!Buffer.isBuffer(audioData) || audioData.length === 0 || audioData.length > 4000) {
+        throw new Error('Invalid MeshRelay audio frame');
+    }
+    const audioLength = Buffer.allocUnsafe(4);
+    audioLength.writeInt32BE(audioData.length, 0);
+    return Buffer.concat([Buffer.from([codec]), putString(callsign), audioLength, audioData]);
+}
+
+export function parseAudioPacket(packet) {
+    if (packet.length < 7 || (packet[0] !== AUDIO_PCM && packet[0] !== AUDIO_OPUS)) return undefined;
+    try {
+        const username = readString(packet, 1);
+        if (username.next + 4 > packet.length) return undefined;
+        const audioLength = packet.readInt32BE(username.next);
+        const audioStart = username.next + 4;
+        if (audioLength < 1 || audioLength > 4000 || audioStart + audioLength !== packet.length) return undefined;
+        if (packet[0] === AUDIO_PCM && audioLength % 2 !== 0) return undefined;
+        return {
+            codec: packet[0],
+            username: username.value,
+            audioData: packet.subarray(audioStart)
+        };
+    } catch {
+        return undefined;
+    }
+}
+
+export function parseFloorPacket(packet) {
+    if (packet.length < 5) return undefined;
+    const channel = packet.readInt32BE(1);
+    try {
+        if (packet[0] === FLOOR_GRANTED) {
+            const user = readString(packet, 5);
+            if (user.next + 3 > packet.length) return undefined;
+            return {
+                type: 'floor-granted',
+                channel,
+                username: user.value,
+                durationSeconds: packet.readUInt16BE(user.next),
+                queuePosition: packet[user.next + 2]
+            };
+        }
+        if (packet[0] === FLOOR_DENIED) {
+            if (packet.length < 7) return undefined;
+            const holder = readString(packet, 7);
+            return {
+                type: 'floor-denied',
+                channel,
+                reason: packet[5],
+                queuePosition: packet[6],
+                holder: holder.value
+            };
+        }
+        if (packet[0] === FLOOR_PREEMPTED) {
+            const user = readString(packet, 5);
+            if (user.next + 1 > packet.length) return undefined;
+            return { type: 'floor-preempted', channel, preemptedBy: user.value, priority: packet[user.next] };
+        }
+        if (packet[0] === FLOOR_IDLE) return { type: 'floor-idle', channel };
+        if (packet[0] === FLOOR_TAKEN) {
+            const user = readString(packet, 5);
+            if (user.next + 1 > packet.length) return undefined;
+            return { type: 'floor-taken', channel, username: user.value, priority: packet[user.next] };
+        }
+    } catch {
+        return undefined;
+    }
+    return undefined;
 }
 
 export function parseChannelNames(packet) {

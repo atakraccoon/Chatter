@@ -58,6 +58,6 @@ If the build reports `Permission denied (publickey)` or an authentication error,
 
 When infraTAK invokes the build, the same requirement applies to the process that performs the clone: the host user's successful GitHub access is not enough unless the infraTAK build runner receives the deploy key. Check the InfraTAK build log for the private repository fetch before relying on the deployed image.
 
-## 4. Current functional limit
+## 4. Build assets and current behavior
 
-This CloudTAK build includes the Chatter menu and sign-in/status screen. Deploy the separate gateway in `gateway/` and proxy `/chatter/ws` from the CloudTAK HTTPS origin before sign-in can work. The current gateway slice verifies credentials only; it does not maintain a live MeshRelay voice session or relay channels, audio, or PTT. A successful CloudTAK build confirms plugin packaging only.
+CloudTAK includes `public/chatter/ptt-audio-worklet.js` in the built web assets; the browser loads it from `/chatter/ptt-audio-worklet.js`. Deploy the separate gateway in `gateway/` and proxy `/chatter/ws` from the CloudTAK HTTPS origin before sign-in or voice can work. Chatter signs in to a regular MeshRelay phone account, shows channels, supports an optional callsign, requests mic permission after a user action, and uses MeshRelay floor control for PTT. Hidden-tab and lock-screen audio are subject to browser and operating-system limits; see [gateway/README.md](gateway/README.md).

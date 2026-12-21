@@ -50,7 +50,7 @@ sudo docker compose --project-name chatter-gateway ps
 curl --fail http://127.0.0.1:8781/healthz
 ```
 
-The health response should say `"status":"ready"` and `"voiceAvailable":false`. The gateway is bound to loopback port 8781; keep it that way.
+The health response should say `"status":"ready"` and `"voiceAvailable":true`. This checks the gateway process only, not MeshRelay credentials, microphone permission, or browser audio. The gateway is bound to loopback port 8781; keep it that way.
 
 ### 3. Add the WebSocket route in Caddy
 
@@ -94,7 +94,7 @@ sudo --preserve-env=SSH_AUTH_SOCK docker compose --progress=plain build --no-cac
 sudo docker compose up -d api
 ```
 
-`--no-cache` makes CloudTAK fetch the pinned plugin commit instead of reusing the earlier `git clone` layer. Confirm **Chatter** appears in CloudTAK. Sign-in keeps an MRS1 session open, joins the first agency channel, displays channel names, and supports switching among listed channels. Audio and push-to-talk are still under development.
+`--no-cache` makes CloudTAK fetch the pinned plugin commit instead of reusing the earlier `git clone` layer. Confirm **Chatter** appears in CloudTAK. Sign-in keeps an MRS1 session open, joins the first agency channel, displays channel names, and supports switching among listed channels. Enable the microphone in Chatter, grant the browser prompt, then press and hold **Hold to talk**. The gateway requests MeshRelay's floor and sends PCM audio after it is granted. Playback of incoming Opus depends on browser WebCodecs support. Chatter releases PTT when the page is hidden or loses focus; browsers and operating systems can suspend background audio.
 
 ## Future Chatter updates
 
