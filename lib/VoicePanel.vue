@@ -434,373 +434,475 @@ onBeforeUnmount(() => {
 
 <template>
     <section
-        class='cloudtak-voice-panel'
+        class='chatter-panel cloudtak-panel'
         aria-labelledby='voice-title'
     >
-        <h2 id='voice-title'>
-            Chatter
-        </h2>
-
-        <p>
-            Sign in with a regular MeshRelay phone account. These credentials are separate from your CloudTAK sign-in.
-        </p>
-        <p class='account-note'>
-            Use a locally managed MeshRelay account with its own password. Chatter does not sign in through Authentik, TAK Portal, or directory sync.
-        </p>
-
-        <form
-            class='signin-form'
-            @submit.prevent='signIn'
-        >
-            <label for='meshrelay-agency'>Agency</label>
-            <input
-                id='meshrelay-agency'
-                v-model='agency'
-                type='text'
-                autocomplete='organization'
-                placeholder='MeshRelay agency'
-                :disabled='busy || authenticated'
-                required
-            >
-
-            <label for='meshrelay-username'>Username</label>
-            <input
-                id='meshrelay-username'
-                v-model='username'
-                type='text'
-                autocomplete='username'
-                placeholder='MeshRelay username'
-                :disabled='busy || authenticated'
-                required
-            >
-
-            <label for='meshrelay-callsign'>Callsign <span class='optional'>(optional)</span></label>
-            <input
-                id='meshrelay-callsign'
-                v-model='callsign'
-                type='text'
-                autocomplete='nickname'
-                placeholder='Defaults to your username'
-                :disabled='busy || authenticated'
-                maxlength='64'
-            >
-            <span class='field-note'>MeshRelay checks that the callsign belongs to your account. Other users will see this callsign.</span>
-
-            <label for='meshrelay-password'>Password</label>
-            <div class='password-control'>
-                <input
-                    id='meshrelay-password'
-                    v-model='password'
-                    :type='passwordInputType'
-                    autocomplete='current-password'
-                    placeholder='MeshRelay password'
-                    :disabled='busy || authenticated'
-                    required
+        <header class='chatter-heading'>
+            <div>
+                <h2
+                    id='voice-title'
+                    class='h3 mb-1'
                 >
-                <button
-                    type='button'
-                    class='password-toggle'
-                    :aria-pressed='passwordVisible'
-                    :aria-label='passwordVisible ? "Hide password" : "Show password"'
-                    :disabled='busy || authenticated'
-                    @click='passwordVisible = !passwordVisible'
-                >
-                    {{ passwordVisible ? 'Hide' : 'Show' }}
-                </button>
+                    Chatter
+                </h2>
+                <p class='text-muted small mb-0'>
+                    MeshRelay group voice
+                </p>
             </div>
+            <span
+                v-if='authenticated'
+                class='badge bg-success-lt text-success'
+            >
+                Connected
+            </span>
+        </header>
 
-            <button
-                v-if='!authenticated'
-                type='submit'
-                class='cloudtak-voice-button'
-                :disabled='busy'
-            >
-                {{ busy ? 'Signing in…' : 'Sign in to MeshRelay' }}
-            </button>
-            <button
-                v-else
-                type='button'
-                class='cloudtak-voice-button'
-                @click='clearState'
-            >
-                Sign out
-            </button>
-        </form>
+        <div
+            class='alert alert-secondary py-2 mb-0 chatter-session-status'
+            role='status'
+            aria-live='polite'
+        >
+            {{ status }}
+        </div>
 
         <section
-            v-if='channels.length > 0'
-            class='channel-control'
+            v-if='!authenticated'
+            class='card chatter-card'
+            aria-labelledby='signin-title'
         >
-            <label for='meshrelay-channel'>Switch agency channel</label>
-            <select
-                id='meshrelay-channel'
-                v-model='selectedChannel'
-                :disabled='!authenticated || pendingChannel !== undefined || pttHeld || floorRequesting || floorGranted'
-                @change='switchChannel'
-            >
-                <option
-                    v-for='channel in channels'
-                    :key='channel.id'
-                    :value='String(channel.id)'
+            <div class='card-header'>
+                <h3
+                    id='signin-title'
+                    class='card-title'
                 >
-                    {{ channel.name }}
-                </option>
-            </select>
-            <span
-                v-if='pendingChannel !== undefined'
-                aria-live='polite'
-            >
-                Waiting for MeshRelay to confirm the channel change…
-            </span>
+                    MeshRelay sign in
+                </h3>
+            </div>
+            <div class='card-body'>
+                <p class='text-muted small mb-3'>
+                    Use your regular MeshRelay phone-account credentials. CloudTAK sign-in is not reused.
+                </p>
+                <form
+                    class='signin-form'
+                    @submit.prevent='signIn'
+                >
+                    <div>
+                        <label
+                            for='meshrelay-agency'
+                            class='form-label'
+                        >Agency</label>
+                        <input
+                            id='meshrelay-agency'
+                            v-model='agency'
+                            class='form-control'
+                            type='text'
+                            autocomplete='organization'
+                            placeholder='MeshRelay agency'
+                            :disabled='busy'
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label
+                            for='meshrelay-username'
+                            class='form-label'
+                        >Username</label>
+                        <input
+                            id='meshrelay-username'
+                            v-model='username'
+                            class='form-control'
+                            type='text'
+                            autocomplete='username'
+                            placeholder='MeshRelay username'
+                            :disabled='busy'
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label
+                            for='meshrelay-callsign'
+                            class='form-label'
+                        >
+                            Callsign <span class='text-muted fw-normal'>(optional)</span>
+                        </label>
+                        <input
+                            id='meshrelay-callsign'
+                            v-model='callsign'
+                            class='form-control'
+                            type='text'
+                            autocomplete='nickname'
+                            placeholder='Defaults to your username'
+                            :disabled='busy'
+                            maxlength='64'
+                        >
+                        <div class='form-hint'>
+                            MeshRelay checks ownership. Other users see this callsign.
+                        </div>
+                    </div>
+
+                    <div>
+                        <label
+                            for='meshrelay-password'
+                            class='form-label'
+                        >Password</label>
+                        <div class='input-group'>
+                            <input
+                                id='meshrelay-password'
+                                v-model='password'
+                                class='form-control'
+                                :type='passwordInputType'
+                                autocomplete='current-password'
+                                placeholder='MeshRelay password'
+                                :disabled='busy'
+                                required
+                            >
+                            <button
+                                type='button'
+                                class='btn btn-outline-secondary'
+                                :aria-pressed='passwordVisible'
+                                :aria-label='passwordVisible ? "Hide password" : "Show password"'
+                                :disabled='busy'
+                                @click='passwordVisible = !passwordVisible'
+                            >
+                                {{ passwordVisible ? 'Hide' : 'Show' }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <button
+                        type='submit'
+                        class='btn btn-primary w-100'
+                        :disabled='busy'
+                    >
+                        {{ busy ? 'Signing in…' : 'Sign in to MeshRelay' }}
+                    </button>
+                </form>
+            </div>
         </section>
 
         <section
-            v-if='channels.length > 0'
-            class='channel-roster'
-            aria-label='MeshRelay agency channels'
+            v-else
+            class='card chatter-card'
+            aria-labelledby='account-title'
         >
-            <strong>Agency channels</strong>
-            <ul>
-                <li
-                    v-for='channel in channels'
-                    :key='channel.id'
+            <div class='card-header account-heading'>
+                <h3
+                    id='account-title'
+                    class='card-title'
                 >
-                    {{ channel.name }} <span v-if='channel.id === currentChannel'>(joined)</span>
-                </li>
-            </ul>
+                    MeshRelay account
+                </h3>
+                <button
+                    type='button'
+                    class='btn btn-sm btn-outline-secondary'
+                    @click='clearState'
+                >
+                    Sign out
+                </button>
+            </div>
+            <div class='card-body py-2'>
+                <dl class='account-summary mb-0'>
+                    <div>
+                        <dt>Agency</dt>
+                        <dd>{{ agency }}</dd>
+                    </div>
+                    <div>
+                        <dt>Username</dt>
+                        <dd>{{ username }}</dd>
+                    </div>
+                    <div>
+                        <dt>Callsign</dt>
+                        <dd>{{ activeCallsign }}</dd>
+                    </div>
+                </dl>
+            </div>
+        </section>
+
+        <section
+            v-if='authenticated && channels.length > 0'
+            class='card chatter-card'
+            aria-labelledby='channels-title'
+        >
+            <div class='card-header'>
+                <h3
+                    id='channels-title'
+                    class='card-title'
+                >
+                    Agency channels
+                </h3>
+                <span class='badge bg-secondary-lt text-secondary'>
+                    {{ channels.length }}
+                </span>
+            </div>
+            <div class='card-body'>
+                <label
+                    for='meshrelay-channel'
+                    class='form-label'
+                >Switch channel</label>
+                <select
+                    id='meshrelay-channel'
+                    v-model='selectedChannel'
+                    class='form-select'
+                    :disabled='!authenticated || pendingChannel !== undefined || pttHeld || floorRequesting || floorGranted'
+                    @change='switchChannel'
+                >
+                    <option
+                        v-for='channel in channels'
+                        :key='channel.id'
+                        :value='String(channel.id)'
+                    >
+                        {{ channel.name }}
+                    </option>
+                </select>
+                <div
+                    v-if='pendingChannel !== undefined'
+                    class='form-hint'
+                    aria-live='polite'
+                >
+                    Waiting for MeshRelay to confirm the channel change…
+                </div>
+                <ul
+                    class='list-group list-group-flush channel-list mt-3'
+                    aria-label='MeshRelay agency channels'
+                >
+                    <li
+                        v-for='channel in channels'
+                        :key='channel.id'
+                        class='list-group-item d-flex align-items-center justify-content-between gap-2 px-0'
+                    >
+                        <span>{{ channel.name }}</span>
+                        <span
+                            v-if='channel.id === currentChannel'
+                            class='badge bg-primary-lt text-primary'
+                        >
+                            Joined
+                        </span>
+                    </li>
+                </ul>
+            </div>
         </section>
 
         <section
             v-if='authenticated'
-            class='voice-controls'
-            aria-label='Voice controls'
+            class='card chatter-card ptt-card'
+            aria-labelledby='ptt-title'
         >
-            <h3>Push-to-talk</h3>
-            <p>Choose Enable microphone to open the browser permission prompt. Voice playback uses the browser audio output; no separate speaker permission is required.</p>
-            <button
-                type='button'
-                class='cloudtak-voice-button'
-                :disabled='microphoneBusy'
-                @click='enableMicrophone'
-            >
-                {{ microphoneBusy ? 'Starting microphone…' : microphoneEnabled ? 'Microphone enabled · Resume audio' : 'Enable microphone' }}
-            </button>
-            <label
-                v-if='microphones.length > 1'
-                for='meshrelay-microphone'
-            >
-                Microphone
-            </label>
-            <select
-                v-if='microphones.length > 1'
-                id='meshrelay-microphone'
-                v-model='selectedMicrophone'
-                :disabled='microphoneBusy || pttHeld || floorRequesting || floorGranted'
-                @change='changeMicrophone'
-            >
-                <option
-                    v-for='(microphone, index) in microphones'
-                    :key='microphone.deviceId'
-                    :value='microphone.deviceId'
+            <div class='card-header ptt-heading'>
+                <h3
+                    id='ptt-title'
+                    class='card-title'
                 >
-                    {{ microphone.label || `Microphone ${index + 1}` }}
-                </option>
-            </select>
-            <button
-                type='button'
-                class='ptt-button'
-                :class='{ "is-held": pttHeld && floorGranted }'
-                :disabled='!canPushToTalk'
-                :aria-pressed='pttHeld && floorGranted'
-                @pointerdown='startPtt'
-                @pointerup='releasePtt'
-                @pointercancel='releasePtt'
-                @lostpointercapture='releasePtt'
-                @keydown.space.prevent='startPtt'
-                @keyup.space.prevent='releasePtt'
-                @keydown.enter.prevent='startPtt'
-                @keyup.enter.prevent='releasePtt'
-                @blur='releasePtt'
-            >
-                {{ floorGranted ? 'Transmitting — release to stop' : floorRequesting ? 'Requesting floor…' : 'Hold to talk' }}
-            </button>
-            <p
-                class='floor-status'
-                aria-live='polite'
-            >
-                {{ floorStatus }}
-            </p>
-            <p
-                class='audio-status'
-                aria-live='polite'
-            >
-                {{ audioStatus }}
-            </p>
-            <p class='background-note'>
-                Chatter releases PTT when the tab is hidden or loses focus to prevent a stuck transmission. A web page cannot guarantee live microphone audio while backgrounded or the screen is locked; browser and device power rules vary. Keep Chatter in the foreground for dependable PTT.
-            </p>
-        </section>
+                    Push to talk
+                </h3>
+                <span
+                    class='badge'
+                    :class='floorGranted ? "bg-danger-lt text-danger" : floorRequesting ? "bg-warning-lt text-warning" : "bg-secondary-lt text-secondary"'
+                >
+                    {{ floorGranted ? 'Transmitting' : floorRequesting ? 'Requesting floor' : 'Ready' }}
+                </span>
+            </div>
+            <div class='card-body ptt-body'>
+                <p class='text-muted small mb-0'>
+                    Enable the microphone first. Hold the button to talk; release it to stop.
+                </p>
 
-        <aside
-            class='signin-status'
-            role='status'
-            aria-live='polite'
-        >
-            <strong>Account sign-in</strong>
-            <span>{{ status }}</span>
-        </aside>
+                <button
+                    v-if='!microphoneEnabled'
+                    type='button'
+                    class='btn btn-primary w-100'
+                    :disabled='microphoneBusy'
+                    @click='enableMicrophone'
+                >
+                    {{ microphoneBusy ? 'Starting microphone…' : 'Enable microphone' }}
+                </button>
+
+                <template v-else>
+                    <div
+                        v-if='microphones.length > 1'
+                        class='microphone-picker'
+                    >
+                        <label
+                            for='meshrelay-microphone'
+                            class='form-label'
+                        >Choose microphone</label>
+                        <select
+                            id='meshrelay-microphone'
+                            v-model='selectedMicrophone'
+                            class='form-select'
+                            :disabled='microphoneBusy || pttHeld || floorRequesting || floorGranted'
+                            @change='changeMicrophone'
+                        >
+                            <option
+                                v-for='(microphone, index) in microphones'
+                                :key='microphone.deviceId'
+                                :value='microphone.deviceId'
+                            >
+                                {{ microphone.label || `Microphone ${index + 1}` }}
+                            </option>
+                        </select>
+                    </div>
+                    <div
+                        v-else
+                        class='d-flex align-items-center justify-content-between gap-2'
+                    >
+                        <span class='text-muted small'>Microphone enabled</span>
+                        <button
+                            type='button'
+                            class='btn btn-sm btn-outline-secondary'
+                            :disabled='microphoneBusy'
+                            @click='enableMicrophone'
+                        >
+                            {{ microphoneBusy ? 'Starting…' : 'Resume audio' }}
+                        </button>
+                    </div>
+
+                    <button
+                        type='button'
+                        class='btn btn-lg w-100 ptt-button'
+                        :class='floorGranted ? "btn-danger" : floorRequesting ? "btn-warning" : "btn-primary"'
+                        :disabled='!canPushToTalk'
+                        :aria-pressed='floorGranted'
+                        @pointerdown='startPtt'
+                        @pointerup='releasePtt'
+                        @pointercancel='releasePtt'
+                        @lostpointercapture='releasePtt'
+                        @keydown.space.prevent='startPtt'
+                        @keyup.space.prevent='releasePtt'
+                        @keydown.enter.prevent='startPtt'
+                        @keyup.enter.prevent='releasePtt'
+                        @blur='releasePtt'
+                    >
+                        {{ floorGranted ? 'Transmitting — release to stop' : floorRequesting ? 'Requesting floor…' : 'Hold to talk' }}
+                    </button>
+
+                    <div
+                        class='voice-feedback small'
+                        role='status'
+                        aria-live='polite'
+                    >
+                        <div>{{ floorStatus }}</div>
+                        <div class='text-muted mt-1'>{{ audioStatus }}</div>
+                    </div>
+                </template>
+
+                <details class='background-guidance text-muted small'>
+                    <summary>Background audio behavior</summary>
+                    <p class='mb-0 mt-2'>
+                        Chatter releases PTT when the tab is hidden or loses focus to prevent a stuck transmission. The microphone permission stays active while the session is connected, but a browser or device can suspend background capture or playback. Keep Chatter in the foreground for dependable PTT.
+                    </p>
+                </details>
+            </div>
+        </section>
     </section>
 </template>
 
 <style scoped>
-.cloudtak-voice-panel {
+.chatter-panel {
+    box-sizing: border-box;
     display: grid;
-    gap: 0.9rem;
+    align-content: start;
+    gap: 0.875rem;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: calc(100vh - 6rem - var(--status-bar-height, 0px));
+    max-height: calc(100dvh - 6rem - var(--status-bar-height, 0px));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
     padding: 1rem;
 }
 
-.cloudtak-voice-panel h2,
-.voice-controls h3 {
-    margin: 0;
-    font-size: 1.125rem;
-}
-
-.signin-form,
-.voice-controls,
-.channel-control {
-    display: grid;
-    gap: 0.65rem;
-    max-width: 32rem;
-}
-
-.signin-form label,
-.voice-controls label,
-.channel-control label {
-    font-weight: 600;
-}
-
-.account-note,
-.field-note,
-.background-note {
-    margin: 0;
-    color: var(--bs-secondary-color, #6c757d);
-}
-
-.field-note {
-    margin-top: -0.4rem;
-    font-size: 0.9rem;
-}
-
-.optional {
-    color: var(--bs-secondary-color, #6c757d);
-    font-size: 0.9rem;
-    font-weight: 400;
-}
-
-.signin-form input,
-.channel-control select,
-.voice-controls select,
-.cloudtak-voice-button,
-.ptt-button {
-    min-height: 2.75rem;
-    padding: 0.65rem 0.8rem;
-    border: 1px solid var(--bs-border-color, #adb5bd);
-    border-radius: 0.45rem;
-    font: inherit;
-}
-
-.password-control {
+.chatter-heading,
+.account-heading,
+.ptt-heading {
     display: flex;
-    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
 }
 
-.password-control input {
-    flex: 1;
+.chatter-heading h2,
+.chatter-card .card-title {
+    margin-bottom: 0;
+}
+
+.chatter-card {
     min-width: 0;
 }
 
-.password-toggle {
-    min-width: 4.5rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--bs-border-color, #adb5bd);
-    border-radius: 0.45rem;
-    color: var(--bs-body-color, #212529);
-    background: var(--bs-body-bg, #fff);
-    font: inherit;
-    cursor: pointer;
+.chatter-card .card-body {
+    min-width: 0;
 }
 
-.password-toggle:disabled,
-.signin-form input:disabled,
-.channel-control select:disabled,
-.voice-controls select:disabled,
-.cloudtak-voice-button:disabled,
-.ptt-button:disabled {
-    cursor: not-allowed;
-    opacity: 0.65;
+.signin-form {
+    display: grid;
+    gap: 1rem;
 }
 
-.cloudtak-voice-button {
-    width: fit-content;
-    color: var(--bs-btn-color, #fff);
-    background: var(--bs-primary, #0d6efd);
-    cursor: pointer;
+.account-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
 }
 
-.cloudtak-voice-button:hover,
-.cloudtak-voice-button:focus-visible {
-    filter: brightness(0.92);
+.account-summary dt {
+    color: var(--tblr-secondary-color, #6c757d);
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+
+.account-summary dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.channel-list .list-group-item:first-child {
+    padding-top: 0;
+}
+
+.channel-list .list-group-item:last-child {
+    padding-bottom: 0;
+}
+
+.ptt-body {
+    display: grid;
+    gap: 1rem;
 }
 
 .ptt-button {
-    min-height: 4rem;
-    width: min(100%, 22rem);
-    color: #fff;
-    background: #235d9f;
-    font-weight: 700;
+    min-height: 3.5rem;
     touch-action: none;
     user-select: none;
+    font-weight: 600;
+}
+
+.background-guidance summary {
     cursor: pointer;
 }
 
-.ptt-button.is-held {
-    background: #9b2c27;
+@media (max-width: 575.98px) {
+    .chatter-panel {
+        gap: 0.75rem;
+        padding: 0.75rem;
+    }
+
+    .account-summary {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .account-summary div:last-child {
+        grid-column: 1 / -1;
+    }
 }
 
-.ptt-button:focus-visible {
-    outline: 3px solid var(--bs-info, #0dcaf0);
-    outline-offset: 2px;
-}
-
-.floor-status,
-.audio-status {
-    margin: 0;
-}
-
-.background-note {
-    max-width: 48rem;
-    font-size: 0.9rem;
-}
-
-.signin-status {
-    display: grid;
-    gap: 0.25rem;
-    padding: 0.75rem;
-    color: var(--bs-secondary-color, #6c757d);
-    border-inline-start: 3px solid var(--bs-info, #0dcaf0);
-}
-
-.signin-status strong {
-    color: var(--bs-body-color, inherit);
-}
-
-.channel-roster {
-    display: grid;
-    gap: 0.35rem;
-}
-
-.channel-roster ul {
-    margin: 0;
-    padding-inline-start: 1.25rem;
+@media (max-height: 640px) {
+    .chatter-panel {
+        gap: 0.625rem;
+        padding-block: 0.75rem;
+    }
 }
 </style>
