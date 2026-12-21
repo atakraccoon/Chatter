@@ -116,7 +116,9 @@ webSockets.on('connection', (webSocket) => {
                 voiceAvailable: false
             }));
             await gatewaySession.send(createJoinPacket(username, 0));
+            if (webSocket.readyState !== 1 || !gatewaySession) return;
             await gatewaySession.send(createHeartbeatPacket(username));
+            if (webSocket.readyState !== 1 || !gatewaySession) return;
             heartbeatTimer = setInterval(() => {
                 if (gatewaySession) {
                     void gatewaySession.send(createHeartbeatPacket(username)).catch(() => {
@@ -126,6 +128,7 @@ webSockets.on('connection', (webSocket) => {
             }, 10000);
         } catch (error) {
             stopSession();
+            if (webSocket.readyState !== 1) return;
             webSocket.send(JSON.stringify({
                 type: 'login-error',
                 message: error instanceof Error ? error.message : 'MeshRelay sign-in failed'

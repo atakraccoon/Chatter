@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
         >
             <strong>Account sign-in</strong>
             <span>{{ status }}</span>
-            <span v-if='authenticated'>This phase verifies credentials only. It does not join a channel or transmit audio.</span>
+            <span v-if='authenticated'>Chatter is connected and has joined channel 1. Channel switching, audio, and push-to-talk are not available yet.</span>
         </aside>
     </section>
 </template>
