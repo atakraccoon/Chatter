@@ -1,4 +1,4 @@
-/* global Buffer, clearTimeout, setTimeout */
+/* global Buffer */
 
 import {
     createCipheriv,
@@ -118,7 +118,12 @@ function validateLoginField(value, label, maxBytes) {
     if (typeof value !== 'string' || value.length === 0 || Buffer.byteLength(value, 'utf8') > maxBytes) {
         throw new Error(`Enter a valid MeshRelay ${label}`);
     }
-    if (/[\u0000-\u001f\u007f]/u.test(value)) throw new Error(`MeshRelay ${label} contains unsupported characters`);
+    for (const character of value) {
+        const codePoint = character.codePointAt(0);
+        if (codePoint <= 0x1f || codePoint === 0x7f) {
+            throw new Error(`MeshRelay ${label} contains unsupported characters`);
+        }
+    }
     return value;
 }
 

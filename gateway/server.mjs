@@ -1,4 +1,4 @@
-/* global clearTimeout, process, setTimeout */
+/* global process */
 
 import { createServer } from 'node:http';
 import { WebSocketServer } from 'ws';
@@ -82,7 +82,6 @@ webSockets.on('connection', (webSocket) => {
                 username,
                 password
             });
-            password = '';
             webSocket.send(JSON.stringify({
                 type: 'authenticated',
                 message: result.message,
@@ -91,7 +90,6 @@ webSockets.on('connection', (webSocket) => {
             // This first slice only verifies credentials. It does not create a lasting voice session.
             setTimeout(() => webSocket.close(1000, 'Sign-in checked; voice transport not yet available'), 1500);
         } catch (error) {
-            password = '';
             webSocket.send(JSON.stringify({
                 type: 'login-error',
                 message: error instanceof Error ? error.message : 'MeshRelay sign-in failed'
