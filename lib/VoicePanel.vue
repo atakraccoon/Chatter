@@ -11,6 +11,7 @@ const agency = ref('');
 const username = ref('');
 const password = ref('');
 const passwordVisible = ref(false);
+const passwordInputType = computed(() => passwordVisible.value ? 'text' : 'password');
 const busy = ref(false);
 const authenticated = ref(false);
 const status = ref('Enter your regular MeshRelay phone-account credentials.');
@@ -170,7 +171,7 @@ onBeforeUnmount(() => {
                 <input
                     id='meshrelay-password'
                     v-model='password'
-                    :type='passwordVisible ? "text" : "password"'
+                    :type='passwordInputType'
                     autocomplete='current-password'
                     placeholder='MeshRelay password'
                     :disabled='busy || authenticated'
