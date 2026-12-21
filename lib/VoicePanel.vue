@@ -1,6 +1,6 @@
 <script setup lang='ts'>
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { PttAudioEngine } from './ptt-audio';
+import { PttAudioEngine } from './ptt-audio.js';
 
 type GatewayMessage = {
     type?: string;
