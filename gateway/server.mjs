@@ -74,6 +74,8 @@ webSockets.on('connection', (webSocket) => {
     let joinConfirmed = false;
     let pttHeld = false;
     let floorGranted = false;
+    const observedPacketTypes = new Set();
+    let inboundAudioSummaryLogged = false;
     const timer = setTimeout(() => {
         if (!handled) webSocket.close(1008, 'Send a sign-in request first');
     }, 10000);
@@ -234,6 +236,10 @@ webSockets.on('connection', (webSocket) => {
             gatewaySession = result.session;
             gatewaySession.onPacket = (packet) => {
                 if (webSocket.readyState !== 1) return;
+                if (packet.length > 0 && !observedPacketTypes.has(packet[0])) {
+                    observedPacketTypes.add(packet[0]);
+                    console.info(`[chatter-gateway] MeshRelay packet type=0x${packet[0].toString(16).padStart(2, '0')} bytes=${packet.length}`);
+                }
                 const channels = parseChannelNames(packet);
                 if (channels) {
                     joinConfirmed = true;
@@ -337,6 +343,10 @@ webSockets.on('connection', (webSocket) => {
                 }
 
                 const audio = parseAudioPacket(packet);
+                if (audio && !inboundAudioSummaryLogged) {
+                    inboundAudioSummaryLogged = true;
+                    console.info(`[chatter-gateway] Incoming audio parsed codec=0x${audio.codec.toString(16).padStart(2, '0')} bytes=${audio.audioData.length} joined=${joinConfirmed} sameCallsign=${audio.username === sessionCallsign}`);
+                }
                 if (audio && joinConfirmed && audio.username !== sessionCallsign) {
                     webSocket.send(packet, { binary: true });
                 }
