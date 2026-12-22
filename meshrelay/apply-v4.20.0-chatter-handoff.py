@@ -96,6 +96,11 @@ for line in (
     while repeated in source:
         source = source.replace(repeated, line, 1)
 
+# The helper function was also inserted by earlier runs. Collapse repeated
+# copies so a source checkout patched more than once still compiles.
+while helper + helper in source:
+    source = source.replace(helper + helper, helper, 1)
+
 asset = Path(__file__).with_name("enroll").joinpath("chatter-handoff.js").read_text()
 asset_path = Path("web/enroll/chatter-handoff.js")
 asset_path.parent.mkdir(parents=True, exist_ok=True)
