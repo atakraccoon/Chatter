@@ -5,11 +5,14 @@ from pathlib import Path
 
 
 def replace_once(source: str, old: str, new: str, label: str, marker: str) -> str:
+    # The original block can still be present after the first application, so
+    # check the inserted marker first. Otherwise a second run adds duplicate
+    # route and template entries.
+    if marker in source:
+        return source
     count = source.count(old)
     if count == 1:
         return source.replace(old, new, 1)
-    if count == 0 and marker in source:
-        return source
     raise SystemExit(f"{label}: expected one matching v4.20 source block; found {count}")
 
 
@@ -82,6 +85,16 @@ helper = '''func chatterHandoffOrigin() string {
 '''
 anchor = '// Pages that say why there is no code. One per reason; the "not set up"\n'
 source = replace_once(source, anchor, helper + anchor, "add Chatter origin validation", helper_marker)
+
+# Remove duplicate lines left by earlier runs of this helper. Only these two
+# exact Chatter additions are normalized; other source lines are untouched.
+for line in (
+    '\tr.Handle("/enroll/chatter-handoff.js", h(s.enrollAsset("enroll/chatter-handoff.js"))).Methods("GET", "HEAD")',
+    '{{if .ChatterOrigin}}<script src="/enroll/chatter-handoff.js?v=1" defer></script>{{end}}',
+):
+    repeated = f"{line}\n{line}"
+    while repeated in source:
+        source = source.replace(repeated, line, 1)
 
 asset = Path(__file__).with_name("enroll").joinpath("chatter-handoff.js").read_text()
 asset_path = Path("web/enroll/chatter-handoff.js")
