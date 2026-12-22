@@ -3,6 +3,10 @@ import { computed, onMounted, ref } from 'vue';
 import {
     activeCallsign,
     agency,
+    addGuestEvent,
+    adminSettings,
+    adminSettingsBusy,
+    adminSettingsStatus,
     authenticated,
     audioStatus,
     busy,
@@ -31,9 +35,18 @@ import {
     pttHeld,
     receivingAudio,
     releasePtt,
+    removeGuestEvent,
     selectedChannel,
     selectedMicrophone,
+    selectedGuestEventId,
+    guestEvents,
+    guestName,
+    signInMethods,
+    signInToGuestEvent,
+    signInWithMeshRelay,
     signInWithOrganization,
+    saveAdminSettings,
+    systemAdmin,
     startPtt,
     togglePtt,
     status,
@@ -90,6 +103,10 @@ const pttDockPositionLabel = computed(() => {
 });
 const pttModeLabel = computed(() => pttMode.value === 'toggle' ? 'Tap to toggle' : 'Press and hold');
 const capturingPttKey = ref(false);
+const nativeAgency = ref('');
+const nativeUsername = ref('');
+const nativePassword = ref('');
+const showNativePassword = ref(false);
 const pttKeyLabel = computed(() => {
     if (pttKeyCode.value === 'Space') return 'Space';
     if (pttKeyCode.value.startsWith('Key')) return pttKeyCode.value.slice(3);
@@ -140,6 +157,16 @@ function onPanelPttPointerUp(): void {
 
 function onPanelPttClick(): void {
     if (pttMode.value === 'toggle') togglePtt();
+}
+
+async function submitNativeSignIn(): Promise<void> {
+    const password = nativePassword.value;
+    nativePassword.value = '';
+    await signInWithMeshRelay(nativeAgency.value, nativeUsername.value, password);
+}
+
+function submitGuestSignIn(): void {
+    void signInToGuestEvent(selectedGuestEventId.value, guestName.value);
 }
 
 onMounted(() => {
@@ -204,13 +231,10 @@ onMounted(() => {
                         </div>
                     </div>
                     <p class='signin-description'>
-                        Use your organization sign-in. Chatter connects to the MeshRelay account linked to your identity.
+                        Choose an account sign-in or join a guest event configured by your CloudTAK administrator.
                     </p>
 
                     <div class='signin-form'>
-                        <p class='callsign-sync-note'>
-                            CloudTAK callsign: <strong>{{ callsign || 'Not set' }}</strong>. MeshRelay uses this value. Change it in CloudTAK Settings → Callsign & Device Preferences.
-                        </p>
                         <button
                             v-if='deviceAvailable'
                             type='button'
@@ -220,15 +244,110 @@ onMounted(() => {
                         >
                             {{ busy ? 'Connecting…' : 'Reconnect saved account' }}
                         </button>
+
+                        <section
+                            v-if='signInMethods.native'
+                            class='signin-method'
+                            aria-labelledby='native-signin-title'
+                        >
+                            <h4 id='native-signin-title'>MeshRelay account</h4>
+                            <label for='meshrelay-agency' class='form-label'>Agency</label>
+                            <input
+                                id='meshrelay-agency'
+                                v-model='nativeAgency'
+                                class='form-control chatter-control'
+                                autocomplete='organization'
+                                :disabled='busy'
+                            >
+                            <label for='meshrelay-username' class='form-label'>Username</label>
+                            <input
+                                id='meshrelay-username'
+                                v-model='nativeUsername'
+                                class='form-control chatter-control'
+                                autocomplete='username'
+                                :disabled='busy'
+                            >
+                            <label for='meshrelay-password' class='form-label'>Password</label>
+                            <div class='password-entry'>
+                                <input
+                                    id='meshrelay-password'
+                                    v-model='nativePassword'
+                                    :type='showNativePassword ? "text" : "password"'
+                                    class='form-control chatter-control'
+                                    autocomplete='current-password'
+                                    :disabled='busy'
+                                >
+                                <button
+                                    type='button'
+                                    class='btn btn-outline-secondary password-toggle'
+                                    :aria-label='showNativePassword ? "Hide password" : "Show password"'
+                                    :disabled='busy'
+                                    @click='showNativePassword = !showNativePassword'
+                                >
+                                    {{ showNativePassword ? 'Hide' : 'Show' }}
+                                </button>
+                            </div>
+                            <button
+                                type='button'
+                                class='btn btn-primary chatter-action-button'
+                                :disabled='busy || !nativeAgency.trim() || !nativeUsername.trim() || !nativePassword'
+                                @click='submitNativeSignIn'
+                            >
+                                {{ busy ? 'Signing in…' : 'Sign in with MeshRelay' }}
+                            </button>
+                        </section>
+
                         <button
-                            v-if='configLoaded && enrollmentUrl'
+                            v-if='signInMethods.oidc && enrollmentUrl'
                             type='button'
                             class='btn btn-primary chatter-action-button'
                             :disabled='busy'
                             @click='signInWithOrganization'
                         >
-                            {{ busy ? 'Waiting for sign-in…' : 'Continue with organization sign-in' }}
+                            {{ busy ? 'Waiting for sign-in…' : 'Sign in with Authentik' }}
                         </button>
+
+                        <section
+                            v-if='signInMethods.guest && guestEvents.length > 0'
+                            class='signin-method'
+                            aria-labelledby='guest-signin-title'
+                        >
+                            <h4 id='guest-signin-title'>Guest event</h4>
+                            <label for='chatter-guest-event' class='form-label'>Event</label>
+                            <select
+                                id='chatter-guest-event'
+                                v-model='selectedGuestEventId'
+                                class='form-select chatter-control'
+                                :disabled='busy'
+                            >
+                                <option
+                                    v-for='event in guestEvents'
+                                    :key='event.id'
+                                    :value='event.id'
+                                >
+                                    {{ event.label }}
+                                </option>
+                            </select>
+                            <label for='chatter-guest-name' class='form-label'>Name shown to the event</label>
+                            <input
+                                id='chatter-guest-name'
+                                v-model='guestName'
+                                class='form-control chatter-control'
+                                autocomplete='name'
+                                maxlength='64'
+                                :disabled='busy'
+                            >
+                            <button
+                                type='button'
+                                class='btn btn-primary chatter-action-button'
+                                :disabled='busy || !selectedGuestEventId || !guestName.trim()'
+                                @click='submitGuestSignIn'
+                            >
+                                {{ busy ? 'Joining event…' : 'Join as guest' }}
+                            </button>
+                            <p class='form-hint'>MeshRelay limits which channels guests can see and use.</p>
+                        </section>
+
                         <div
                             v-if='!configLoaded'
                             class='form-hint'
@@ -237,11 +356,11 @@ onMounted(() => {
                             Loading sign-in settings…
                         </div>
                         <div
-                            v-else-if='!enrollmentUrl'
+                            v-else-if='!signInMethods.native && !signInMethods.oidc && !signInMethods.guest'
                             class='form-hint text-danger'
                             role='alert'
                         >
-                            Organization sign-in is not available. Check the Chatter gateway setup.
+                            No sign-in methods are enabled. Ask a CloudTAK system administrator to configure Chatter.
                         </div>
                     </div>
                 </div>
@@ -455,6 +574,144 @@ onMounted(() => {
                 </details>
             </template>
 
+            <details
+                v-if='systemAdmin'
+                class='card chatter-details-card chatter-admin-card'
+            >
+                <summary>
+                    <span>
+                        <span class='chatter-eyebrow'>Administrator</span>
+                        <strong>Chatter sign-in setup</strong>
+                    </span>
+                    <span class='settings-state'>Server settings</span>
+                </summary>
+                <div class='details-content admin-settings-form'>
+                    <p class='form-hint'>These settings are saved by the Chatter gateway and apply to everyone using this CloudTAK server.</p>
+                    <label for='chatter-meshrelay-host' class='form-label'>MeshRelay server host</label>
+                    <input
+                        id='chatter-meshrelay-host'
+                        v-model='adminSettings.meshRelayHost'
+                        class='form-control chatter-control'
+                        placeholder='meshrelay.example.org'
+                        autocomplete='url'
+                        :disabled='adminSettingsBusy'
+                    >
+                    <label for='chatter-meshrelay-port' class='form-label'>MeshRelay UDP port</label>
+                    <input
+                        id='chatter-meshrelay-port'
+                        v-model.number='adminSettings.meshRelayPort'
+                        type='number'
+                        min='1'
+                        max='65535'
+                        class='form-control chatter-control'
+                        :disabled='adminSettingsBusy'
+                    >
+                    <label for='chatter-meshrelay-fingerprint' class='form-label'>Pinned MeshRelay server fingerprint</label>
+                    <input
+                        id='chatter-meshrelay-fingerprint'
+                        v-model='adminSettings.meshRelayServerFingerprint'
+                        type='password'
+                        class='form-control chatter-control'
+                        placeholder='64 hexadecimal characters'
+                        autocomplete='off'
+                        spellcheck='false'
+                        :disabled='adminSettingsBusy'
+                    >
+                    <label for='chatter-meshrelay-enroll-url' class='form-label'>MeshRelay enrollment page for Authentik</label>
+                    <input
+                        id='chatter-meshrelay-enroll-url'
+                        v-model='adminSettings.meshRelayEnrollUrl'
+                        class='form-control chatter-control'
+                        placeholder='https://meshrelay.example.org/enroll'
+                        autocomplete='url'
+                        :disabled='adminSettingsBusy'
+                    >
+
+                    <fieldset class='admin-methods'>
+                        <legend>Allow these sign-in options</legend>
+                        <label class='form-check'>
+                            <input v-model='adminSettings.methods.native' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
+                            <span class='form-check-label'>MeshRelay agency, username, and password</span>
+                        </label>
+                        <label class='form-check'>
+                            <input v-model='adminSettings.methods.oidc' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
+                            <span class='form-check-label'>Authentik organization sign-in</span>
+                        </label>
+                        <label class='form-check'>
+                            <input v-model='adminSettings.methods.guest' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
+                            <span class='form-check-label'>Guest events</span>
+                        </label>
+                    </fieldset>
+
+                    <div class='guest-event-admin-list'>
+                        <div class='section-heading'>
+                            <div>
+                                <p class='chatter-eyebrow'>Guest access</p>
+                                <h4>MeshRelay event links</h4>
+                            </div>
+                            <button
+                                type='button'
+                                class='btn btn-sm btn-outline-primary'
+                                :disabled='adminSettingsBusy || adminSettings.guestEvents.length >= 20'
+                                @click='addGuestEvent'
+                            >
+                                Add event
+                            </button>
+                        </div>
+                        <p class='form-hint'>Paste the complete HTTPS invite URL from the MeshRelay guest event QR code. Treat it like an event invitation.</p>
+                        <div
+                            v-for='(event, index) in adminSettings.guestEvents'
+                            :key='event.id || index'
+                            class='guest-event-admin-entry'
+                        >
+                            <label :for='`chatter-guest-label-${index}`' class='form-label'>Display name</label>
+                            <input
+                                :id='`chatter-guest-label-${index}`'
+                                v-model='event.label'
+                                class='form-control chatter-control'
+                                maxlength='80'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <label :for='`chatter-guest-url-${index}`' class='form-label'>Guest invite URL</label>
+                            <input
+                                :id='`chatter-guest-url-${index}`'
+                                v-model='event.url'
+                                type='password'
+                                class='form-control chatter-control'
+                                placeholder='https://meshrelay.example.org/guest#…'
+                                autocomplete='off'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <button
+                                type='button'
+                                class='btn btn-sm btn-outline-danger'
+                                :disabled='adminSettingsBusy'
+                                @click='removeGuestEvent(index)'
+                            >
+                                Remove event
+                            </button>
+                        </div>
+                    </div>
+
+                    <p
+                        v-if='adminSettingsStatus'
+                        class='form-hint'
+                        role='status'
+                        aria-live='polite'
+                    >
+                        {{ adminSettingsStatus }}
+                    </p>
+                    <button
+                        type='button'
+                        class='btn btn-primary chatter-action-button'
+                        :disabled='adminSettingsBusy'
+                        @click='saveAdminSettings'
+                    >
+                        {{ adminSettingsBusy ? 'Saving…' : 'Save Chatter settings' }}
+                    </button>
+                </div>
+            </details>
+
             <details class='card chatter-details-card'>
                 <summary>
                     <span>
@@ -665,6 +922,73 @@ onMounted(() => {
 .signin-form {
     display: grid;
     gap: 1rem;
+}
+
+.signin-method {
+    display: grid;
+    gap: 0.55rem;
+    min-width: 0;
+    padding: 0.85rem;
+    border: 1px solid var(--tblr-border-color, #dce1e7);
+    border-radius: 0.75rem;
+    background: var(--tblr-bg-surface-secondary, #f8fafc);
+}
+
+.signin-method h4,
+.guest-event-admin-list h4 {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 700;
+}
+
+.password-entry {
+    display: flex;
+    gap: 0.45rem;
+}
+
+.password-toggle {
+    min-width: 4.25rem;
+}
+
+.chatter-admin-card {
+    border-color: var(--tblr-primary-lt, #cfe2ff);
+}
+
+.admin-settings-form {
+    display: grid;
+    gap: 0.65rem;
+}
+
+.admin-methods {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0.4rem 0;
+    padding: 0.75rem;
+    border: 1px solid var(--tblr-border-color, #dce1e7);
+    border-radius: 0.7rem;
+}
+
+.admin-methods legend {
+    float: none;
+    width: auto;
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
+}
+
+.guest-event-admin-list {
+    display: grid;
+    gap: 0.7rem;
+    min-width: 0;
+}
+
+.guest-event-admin-entry {
+    display: grid;
+    gap: 0.45rem;
+    padding: 0.75rem;
+    border: 1px solid var(--tblr-border-color, #dce1e7);
+    border-radius: 0.7rem;
+    min-width: 0;
 }
 
 .chatter-control {

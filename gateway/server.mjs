@@ -1,9 +1,9 @@
 /* global Buffer, process */
 
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { WebSocketServer } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 import {
     authenticate,
     createAudioPacket,
@@ -19,19 +19,27 @@ import {
 
 const port = Number(process.env.CHATTER_GATEWAY_PORT || 8080);
 const allowedOrigin = process.env.CHATTER_ALLOWED_ORIGIN;
-const meshRelayHost = process.env.MESHRELAY_HOST;
-const meshRelayPort = Number(process.env.MESHRELAY_PORT || 5000);
-const meshRelayServerFingerprint = process.env.MESHRELAY_SERVER_FINGERPRINT || '';
-const meshRelayEnrollUrl = process.env.MESHRELAY_ENROLL_URL || '';
-const deviceCookieKeyHex = process.env.CHATTER_DEVICE_COOKIE_KEY || '';
+const cloudTakApiOrigin = process.env.CLOUDTAK_API_ORIGIN || allowedOrigin;
+const dataDirectory = process.env.CHATTER_DATA_DIR || '/data';
+const configPath = `${dataDirectory}/chatter-config.json`;
+const cookieKeyPath = `${dataDirectory}/device-cookie-key`;
 const loginPath = '/chatter/ws';
-const deviceCookieName = 'chatter_device';
+const legacyDeviceCookieName = 'chatter_device';
+const deviceCookieNamePrefix = 'chatter_device_';
+const enrollmentCookieNamePrefix = 'chatter_enrollment_';
+const enrollmentStateLifetime = 10 * 60;
 const deviceCookieMaxAge = 60 * 60 * 24 * 30;
-const deviceCookieKey = /^[0-9a-f]{64}$/iu.test(deviceCookieKeyHex)
-    ? Buffer.from(deviceCookieKeyHex, 'hex')
-    : undefined;
+const nativeLoginWindowMs = 10 * 60 * 1000;
+const nativeLoginFailureLimit = 8;
+const pendingNativeSessions = new Map();
+const nativeLoginFailures = new Map();
+let runtimeConfig;
+let deviceCookieKey;
+let deviceCookieEncryptionKey;
+let deviceCookieBindingKey;
 const gatewayFileUrl = new URL('.', import.meta.url);
 const enrollCompleteScript = readFileSync(new URL('enroll-complete.js', gatewayFileUrl), 'utf8');
+const audioWorkletScript = readFileSync(new URL('ptt-audio-worklet.js', gatewayFileUrl), 'utf8');
 
 function isExactHttpsOrigin(value) {
     if (typeof value !== 'string') return false;
@@ -48,23 +56,170 @@ function isExactHttpsOrigin(value) {
 if (!isExactHttpsOrigin(allowedOrigin)) {
     throw new Error('CHATTER_ALLOWED_ORIGIN must be the exact HTTPS CloudTAK origin');
 }
-if (!meshRelayHost || !/^[0-9a-fA-F]{64}$/u.test(meshRelayServerFingerprint)) {
-    throw new Error('Set MESHRELAY_HOST and the pinned 64-character MESHRELAY_SERVER_FINGERPRINT');
-}
 try {
-    const enrollUrl = new URL(meshRelayEnrollUrl);
-    if (enrollUrl.protocol !== 'https:' || !enrollUrl.hostname || enrollUrl.username || enrollUrl.password
-        || enrollUrl.pathname !== '/enroll' || enrollUrl.search || enrollUrl.hash) {
+    const apiOrigin = new URL(cloudTakApiOrigin);
+    if ((apiOrigin.protocol !== 'https:' && apiOrigin.protocol !== 'http:')
+        || apiOrigin.origin !== cloudTakApiOrigin
+        || apiOrigin.username
+        || apiOrigin.password) {
         throw new Error();
     }
 } catch {
-    throw new Error('MESHRELAY_ENROLL_URL must be the HTTPS MeshRelay /enroll URL without a query or fragment');
+    throw new Error('CLOUDTAK_API_ORIGIN must be an exact HTTP or HTTPS origin');
 }
-if (!deviceCookieKey) {
-    throw new Error('CHATTER_DEVICE_COOKIE_KEY must be 64 hex characters generated with openssl rand -hex 32');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('CHATTER_GATEWAY_PORT must be a valid port number');
+
+function normalizedEnrollUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+        const parsed = new URL(value.trim());
+        if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password
+            || parsed.pathname !== '/enroll' || parsed.search || parsed.hash) return '';
+        return parsed.toString().replace(/\/$/u, '');
+    } catch {
+        return '';
+    }
 }
-if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isInteger(meshRelayPort) || meshRelayPort < 1 || meshRelayPort > 65535) {
-    throw new Error('Gateway and MeshRelay ports must be valid TCP/UDP port numbers');
+
+function normalizedMeshRelayHost(value) {
+    if (typeof value !== 'string') return '';
+    const raw = value.trim();
+    if (!raw || raw.length > 253 || /[\s/\\?#@]/u.test(raw)) return '';
+    try {
+        const parsed = new URL(`https://${raw}`);
+        if (!parsed.hostname || parsed.username || parsed.password || parsed.port
+            || parsed.pathname !== '/' || parsed.search || parsed.hash) return '';
+        return parsed.hostname.startsWith('[') && parsed.hostname.endsWith(']')
+            ? parsed.hostname.slice(1, -1)
+            : parsed.hostname;
+    } catch {
+        return '';
+    }
+}
+
+function normalizedGuestEvent(value) {
+    if (!value || typeof value !== 'object') return undefined;
+    const label = typeof value.label === 'string' ? value.label.trim() : '';
+    const inviteUrl = typeof value.url === 'string' ? value.url.trim() : '';
+    if (!label || label.length > 80 || !inviteUrl || inviteUrl.length > 4096) return undefined;
+    let parsed;
+    try {
+        parsed = new URL(inviteUrl);
+    } catch {
+        return undefined;
+    }
+    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password
+        || parsed.pathname !== '/guest' || parsed.search || !/^[A-Za-z0-9_-]{20,256}$/u.test(parsed.hash.slice(1))) return undefined;
+    const id = typeof value.id === 'string' && /^[a-f0-9]{16,32}$/u.test(value.id)
+        ? value.id
+        : randomBytes(10).toString('hex');
+    return { id, label, url: parsed.toString() };
+}
+
+function initialConfig() {
+    const enrollUrl = normalizedEnrollUrl(process.env.MESHRELAY_ENROLL_URL || '');
+    const meshRelayHost = normalizedMeshRelayHost(process.env.MESHRELAY_HOST || '') || (() => {
+        try { return normalizedMeshRelayHost(new URL(enrollUrl).hostname); } catch { return ''; }
+    })();
+    const fingerprint = /^[0-9a-f]{64}$/iu.test(process.env.MESHRELAY_SERVER_FINGERPRINT || '')
+        ? process.env.MESHRELAY_SERVER_FINGERPRINT.toLowerCase()
+        : '';
+    const events = (process.env.CHATTER_GUEST_EVENTS || '').split('\n').map((line) => {
+        const separator = line.indexOf('|');
+        return separator < 1 ? undefined : normalizedGuestEvent({ label: line.slice(0, separator), url: line.slice(separator + 1) });
+    }).filter(Boolean);
+    const configuredPort = Number(process.env.MESHRELAY_PORT || 5000);
+    return {
+        meshRelayHost: typeof meshRelayHost === 'string' ? meshRelayHost.trim() : '',
+        meshRelayPort: Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 5000,
+        meshRelayServerFingerprint: fingerprint,
+        meshRelayEnrollUrl: enrollUrl,
+        methods: {
+            native: process.env.CHATTER_ENABLE_NATIVE_LOGIN !== 'false',
+            oidc: process.env.CHATTER_ENABLE_OIDC !== 'false',
+            guest: process.env.CHATTER_ENABLE_GUESTS === 'true' || events.length > 0
+        },
+        guestEvents: events
+    };
+}
+
+function validRuntimeConfig(value) {
+    if (!value || typeof value !== 'object') return initialConfig();
+    const host = normalizedMeshRelayHost(value.meshRelayHost);
+    const meshRelayPort = Number(value.meshRelayPort);
+    const events = Array.isArray(value.guestEvents)
+        ? value.guestEvents.slice(0, 20).map(normalizedGuestEvent).filter(Boolean)
+        : [];
+    return {
+        meshRelayHost: host,
+        meshRelayPort: Number.isInteger(meshRelayPort) && meshRelayPort > 0 && meshRelayPort <= 65535 ? meshRelayPort : 5000,
+        meshRelayServerFingerprint: /^[0-9a-f]{64}$/iu.test(value.meshRelayServerFingerprint || '')
+            ? value.meshRelayServerFingerprint.toLowerCase()
+            : '',
+        meshRelayEnrollUrl: normalizedEnrollUrl(value.meshRelayEnrollUrl || ''),
+        methods: {
+            native: value.methods?.native === true,
+            oidc: value.methods?.oidc === true,
+            guest: value.methods?.guest === true && events.length > 0
+        },
+        guestEvents: events
+    };
+}
+
+function loadPersistentConfig() {
+    try {
+        return validRuntimeConfig(JSON.parse(readFileSync(configPath, 'utf8')));
+    } catch {
+        return initialConfig();
+    }
+}
+
+function persistConfig(next) {
+    const temporaryPath = `${configPath}.tmp`;
+    writeFileSync(temporaryPath, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+    renameSync(temporaryPath, configPath);
+}
+
+function nativeLoginRemainingWait(cloudTakUsername) {
+    const now = Date.now();
+    const attempts = (nativeLoginFailures.get(cloudTakUsername) || []).filter((timestamp) => now - timestamp < nativeLoginWindowMs);
+    if (attempts.length === 0) {
+        nativeLoginFailures.delete(cloudTakUsername);
+        return 0;
+    }
+    nativeLoginFailures.set(cloudTakUsername, attempts);
+    if (attempts.length < nativeLoginFailureLimit) return 0;
+    return Math.max(1, Math.ceil((nativeLoginWindowMs - (now - attempts[0])) / 1000));
+}
+
+function recordNativeLoginFailure(cloudTakUsername) {
+    const now = Date.now();
+    const attempts = (nativeLoginFailures.get(cloudTakUsername) || []).filter((timestamp) => now - timestamp < nativeLoginWindowMs);
+    attempts.push(now);
+    nativeLoginFailures.set(cloudTakUsername, attempts);
+}
+
+function configureCookieKeys() {
+    mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
+    const configuredKey = process.env.CHATTER_DEVICE_COOKIE_KEY || '';
+    let keyHex = configuredKey;
+    if (!keyHex) {
+        try { keyHex = readFileSync(cookieKeyPath, 'utf8').trim(); } catch { keyHex = ''; }
+    }
+    if (!/^[0-9a-f]{64}$/iu.test(keyHex)) {
+        if (configuredKey) throw new Error('CHATTER_DEVICE_COOKIE_KEY must be 64 hex characters generated with openssl rand -hex 32');
+        keyHex = randomBytes(32).toString('hex');
+        writeFileSync(cookieKeyPath, `${keyHex}\n`, { mode: 0o600 });
+    }
+    deviceCookieKey = Buffer.from(keyHex, 'hex');
+    deviceCookieEncryptionKey = createHmac('sha256', deviceCookieKey).update('cloudtak-chatter/device-encryption', 'utf8').digest();
+    deviceCookieBindingKey = createHmac('sha256', deviceCookieKey).update('cloudtak-chatter/user-binding', 'utf8').digest();
+}
+
+configureCookieKeys();
+runtimeConfig = loadPersistentConfig();
+if (!runtimeConfig.meshRelayHost && runtimeConfig.meshRelayEnrollUrl) {
+    try { runtimeConfig.meshRelayHost = normalizedMeshRelayHost(new URL(runtimeConfig.meshRelayEnrollUrl).hostname); } catch { runtimeConfig.meshRelayHost = ''; }
 }
 
 const enrollCompleteHtml = `<!doctype html>
@@ -101,30 +256,53 @@ function cookieValue(header, name) {
     return '';
 }
 
+function hasCookieValue(header, name) {
+    for (const part of (header || '').split(';')) {
+        const separator = part.indexOf('=');
+        if (separator < 0 || part.slice(0, separator).trim() !== name) continue;
+        if (part.slice(separator + 1).trim()) return true;
+    }
+    return false;
+}
+
+function deviceCookieName(cloudTakUsername) {
+    const binding = createHmac('sha256', deviceCookieBindingKey)
+        .update(cloudTakUsername, 'utf8')
+        .digest('hex');
+    return `${deviceCookieNamePrefix}${binding}`;
+}
+
 function encryptDeviceCookie(device) {
+    const cookieName = deviceCookieName(device.cloudTakUsername);
     const iv = randomBytes(12);
-    const cipher = createCipheriv('aes-256-gcm', deviceCookieKey, iv);
-    cipher.setAAD(Buffer.from(deviceCookieName, 'utf8'));
+    const cipher = createCipheriv('aes-256-gcm', deviceCookieEncryptionKey, iv);
+    cipher.setAAD(Buffer.from(cookieName, 'utf8'));
     const ciphertext = Buffer.concat([cipher.update(JSON.stringify(device), 'utf8'), cipher.final()]);
     return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url');
 }
 
-function decryptDeviceCookie(cookieHeader) {
-    const encoded = cookieValue(cookieHeader, deviceCookieName);
+function decryptDeviceCookie(cookieHeader, cloudTakUsername) {
+    const cookieName = deviceCookieName(cloudTakUsername);
+    const encoded = cookieValue(cookieHeader, cookieName);
     if (!encoded || encoded.length > 2048) return undefined;
     try {
         const bytes = Buffer.from(encoded, 'base64url');
         if (bytes.length < 30) return undefined;
         const iv = bytes.subarray(0, 12);
         const tag = bytes.subarray(12, 28);
-        const decipher = createDecipheriv('aes-256-gcm', deviceCookieKey, iv);
-        decipher.setAAD(Buffer.from(deviceCookieName, 'utf8'));
+        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, iv);
+        decipher.setAAD(Buffer.from(cookieName, 'utf8'));
         decipher.setAuthTag(tag);
         const plaintext = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
         const device = JSON.parse(plaintext.toString('utf8'));
-        if (typeof device?.agency !== 'string'
+        if (device?.cloudTakUsername !== cloudTakUsername
+            || typeof device?.agency !== 'string'
             || typeof device?.username !== 'string'
             || typeof device?.credential !== 'string'
+            || (device?.authMethod !== 'oidc' && device?.authMethod !== 'native')
+            || device?.meshRelayHost !== runtimeConfig.meshRelayHost
+            || device?.meshRelayPort !== runtimeConfig.meshRelayPort
+            || device?.meshRelayFingerprint !== runtimeConfig.meshRelayServerFingerprint
             || !/^[0-9a-f]{64}$/iu.test(device.credential)) return undefined;
         return device;
     } catch {
@@ -143,23 +321,323 @@ async function readJsonBody(request, limit = 4096) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function clearDeviceCookieHeader() {
-    return `${deviceCookieName}=; Path=/chatter; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+function setDeviceCookieHeader(cloudTakUsername, device) {
+    const name = deviceCookieName(cloudTakUsername);
+    return `${name}=${encryptDeviceCookie(device)}; Path=/chatter; Max-Age=${deviceCookieMaxAge}; HttpOnly; Secure; SameSite=Strict`;
+}
+
+function clearDeviceCookieHeader(cloudTakUsername) {
+    const name = deviceCookieName(cloudTakUsername);
+    return `${name}=; Path=/chatter; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+}
+
+function clearLegacyDeviceCookieHeader() {
+    return `${legacyDeviceCookieName}=; Path=/chatter; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+}
+
+function clearLegacyCookieHeaders() {
+    // Older gateway releases may have issued the shared cookie at either path.
+    return [
+        clearLegacyDeviceCookieHeader(),
+        `${legacyDeviceCookieName}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`
+    ];
+}
+
+function enrollmentCookieName(attemptId) {
+    const binding = createHmac('sha256', deviceCookieBindingKey)
+        .update(attemptId, 'utf8')
+        .digest('hex');
+    return `${enrollmentCookieNamePrefix}${binding}`;
+}
+
+function encryptEnrollmentState(state, cookieName) {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', deviceCookieEncryptionKey, iv);
+    cipher.setAAD(Buffer.from(cookieName, 'utf8'));
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(state), 'utf8'), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64url');
+}
+
+function decryptEnrollmentState(cookieHeader, attemptId) {
+    const cookieName = enrollmentCookieName(attemptId);
+    const encoded = cookieValue(cookieHeader, cookieName);
+    if (!encoded || encoded.length > 1024) return undefined;
+    try {
+        const bytes = Buffer.from(encoded, 'base64url');
+        if (bytes.length < 30) return undefined;
+        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, bytes.subarray(0, 12));
+        decipher.setAAD(Buffer.from(cookieName, 'utf8'));
+        decipher.setAuthTag(bytes.subarray(12, 28));
+        const plaintext = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
+        const state = JSON.parse(plaintext.toString('utf8'));
+        if (typeof state?.cloudTakUsername !== 'string'
+            || typeof state?.attemptId !== 'string'
+            || !/^[A-Za-z0-9_-]{20,64}$/u.test(state.attemptId)
+            || !Number.isInteger(state.expiresAt)
+            || state.expiresAt <= Date.now()) return undefined;
+        return state;
+    } catch {
+        return undefined;
+    }
+}
+
+function enrollmentCookieHeader(state) {
+    const name = enrollmentCookieName(state.attemptId);
+    return `${name}=${encryptEnrollmentState(state, name)}; Path=/chatter; Max-Age=${enrollmentStateLifetime}; HttpOnly; Secure; SameSite=Strict`;
+}
+
+function clearEnrollmentCookieHeader(attemptId) {
+    const name = enrollmentCookieName(attemptId);
+    return `${name}=; Path=/chatter; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
+}
+
+function clearLegacyEnrollmentCookieHeader() {
+    return 'chatter_enrollment_state=; Path=/chatter; Max-Age=0; HttpOnly; Secure; SameSite=Lax';
+}
+
+class CloudTakSessionError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+async function verifyCloudTakSession(token) {
+    if (typeof token !== 'string' || token.length < 16 || token.length > 8192 || /[\r\n\0]/u.test(token)) {
+        throw new CloudTakSessionError(401, 'Sign in to CloudTAK again before using Chatter.');
+    }
+    let response;
+    try {
+        response = await fetch(new URL('/api/profile', cloudTakApiOrigin), {
+            method: 'GET',
+            headers: {
+                accept: 'application/json',
+                authorization: `Bearer ${token}`
+            },
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000)
+        });
+    } catch {
+        throw new CloudTakSessionError(503, 'CloudTAK could not verify your session. Check the gateway connection and try again.');
+    }
+    if (response.status === 401 || response.status === 403) {
+        throw new CloudTakSessionError(401, 'Your CloudTAK session expired. Sign in to CloudTAK again.');
+    }
+    if (!response.ok) {
+        throw new CloudTakSessionError(503, 'CloudTAK could not verify your session. Try again in a moment.');
+    }
+    let profile;
+    try {
+        const contentLength = Number(response.headers.get('content-length') || 0);
+        if (contentLength > 16384) throw new Error('Profile response is too large');
+        const text = await response.text();
+        if (Buffer.byteLength(text, 'utf8') > 16384) throw new Error('Profile response is too large');
+        profile = JSON.parse(text);
+    } catch {
+        throw new CloudTakSessionError(503, 'CloudTAK returned an unreadable identity response.');
+    }
+    const cloudTakUsername = profile?.username;
+    if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || /[\u0000-\u001f\u007f]/u.test(cloudTakUsername)) {
+        throw new CloudTakSessionError(401, 'CloudTAK did not return an active user identity. Sign in again.');
+    }
+    return {
+        cloudTakUsername,
+        systemAdmin: profile?.system_admin === true || profile?.system_admin === 1 || profile?.system_admin === 'true'
+            || profile?.isSystemAdmin === true || profile?.is_system_admin === true
+    };
+}
+
+function cloudTakTokenFromRequest(request) {
+    const authorization = request.headers.authorization;
+    const match = typeof authorization === 'string' ? /^Bearer ([^\s]+)$/u.exec(authorization) : undefined;
+    if (!match) throw new CloudTakSessionError(401, 'Sign in to CloudTAK before using Chatter.');
+    return match[1];
+}
+
+async function cloudTakUsernameFromRequest(request) {
+    return (await verifyCloudTakSession(cloudTakTokenFromRequest(request))).cloudTakUsername;
+}
+
+async function cloudTakUserFromRequest(request) {
+    return verifyCloudTakSession(cloudTakTokenFromRequest(request));
+}
+
+function sendCloudTakError(response, error, fallback) {
+    const status = error instanceof CloudTakSessionError ? error.status : 503;
+    const message = error instanceof CloudTakSessionError
+        ? error.message
+        : fallback;
+    sendJson(response, status, { message });
+}
+
+function meshRelayConfigured() {
+    return Boolean(runtimeConfig.meshRelayHost && /^[0-9a-f]{64}$/iu.test(runtimeConfig.meshRelayServerFingerprint));
+}
+
+function enabledMethods() {
+    return {
+        native: runtimeConfig.methods.native && meshRelayConfigured(),
+        oidc: runtimeConfig.methods.oidc && meshRelayConfigured() && Boolean(runtimeConfig.meshRelayEnrollUrl),
+        guest: runtimeConfig.methods.guest && runtimeConfig.guestEvents.length > 0
+    };
+}
+
+function publicConfig(savedDevice, legacyDeviceNeedsReenrollment, systemAdmin) {
+    const savedMethodEnabled = savedDevice && enabledMethods()[savedDevice.authMethod] === true;
+    return {
+        configured: meshRelayConfigured(),
+        methods: enabledMethods(),
+        meshRelayEnrollUrl: enabledMethods().oidc ? runtimeConfig.meshRelayEnrollUrl : '',
+        guestEvents: enabledMethods().guest
+            ? runtimeConfig.guestEvents.map(({ id, label }) => ({ id, label }))
+            : [],
+        systemAdmin,
+        deviceAvailable: Boolean(savedMethodEnabled),
+        legacyDeviceNeedsReenrollment: !savedMethodEnabled && legacyDeviceNeedsReenrollment,
+        agency: savedMethodEnabled ? savedDevice.agency : undefined,
+        username: savedMethodEnabled ? savedDevice.username : undefined
+    };
+}
+
+function adminConfigPayload() {
+    return {
+        meshRelayHost: runtimeConfig.meshRelayHost,
+        meshRelayPort: runtimeConfig.meshRelayPort,
+        meshRelayServerFingerprint: runtimeConfig.meshRelayServerFingerprint,
+        meshRelayEnrollUrl: runtimeConfig.meshRelayEnrollUrl,
+        methods: { ...runtimeConfig.methods },
+        guestEvents: runtimeConfig.guestEvents.map((event) => ({ ...event }))
+    };
+}
+
+async function requireSameOriginJson(request, response, errorMessage) {
+    if (request.headers.origin !== allowedOrigin
+        || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+        sendJson(response, 403, { message: errorMessage });
+        return false;
+    }
+    if (String(request.headers['content-type'] || '').toLowerCase().split(';', 1)[0].trim() !== 'application/json') {
+        sendJson(response, 415, { message: 'Send Chatter settings as JSON.' });
+        return false;
+    }
+    return true;
+}
+
+async function requireSystemAdmin(request, response) {
+    const user = await cloudTakUserFromRequest(request);
+    if (!user.systemAdmin) {
+        sendJson(response, 403, { message: 'Only a CloudTAK system administrator can change Chatter settings.' });
+        return undefined;
+    }
+    return user;
+}
+
+function parseAdminConfig(body) {
+    const rawHost = typeof body?.meshRelayHost === 'string' ? body.meshRelayHost.trim() : '';
+    let host = rawHost ? normalizedMeshRelayHost(rawHost) : '';
+    if (rawHost && !host) throw new Error('Enter a MeshRelay host name only, without a scheme, port, or path.');
+    const meshRelayPort = Number(body?.meshRelayPort || 5000);
+    if (!Number.isInteger(meshRelayPort) || meshRelayPort < 1 || meshRelayPort > 65535) throw new Error('MeshRelay port must be between 1 and 65535.');
+    const rawFingerprint = typeof body?.meshRelayServerFingerprint === 'string'
+        ? body.meshRelayServerFingerprint.replace(/\s+/gu, '').toLowerCase()
+        : '';
+    if (rawFingerprint && !/^[0-9a-f]{64}$/u.test(rawFingerprint)) throw new Error('MeshRelay server fingerprint must be 64 hexadecimal characters.');
+    const meshRelayEnrollUrl = normalizedEnrollUrl(body?.meshRelayEnrollUrl || '');
+    if (body?.meshRelayEnrollUrl && !meshRelayEnrollUrl) throw new Error('Use the HTTPS MeshRelay /enroll URL with no query or fragment.');
+    const eventInputs = Array.isArray(body?.guestEvents) ? body.guestEvents : [];
+    if (eventInputs.length > 20) throw new Error('Chatter supports up to 20 guest events.');
+    const guestEvents = eventInputs.map((input) => {
+        const existing = runtimeConfig.guestEvents.find((event) => event.id === input?.id);
+        const normalized = normalizedGuestEvent({ ...input, id: existing?.id || input?.id });
+        if (!normalized) throw new Error('Each guest event needs a name and an HTTPS MeshRelay guest invite URL ending in /guest#TOKEN.');
+        return normalized;
+    });
+    const ids = new Set(guestEvents.map((event) => event.id));
+    if (ids.size !== guestEvents.length) throw new Error('Guest event entries must have unique IDs. Remove the duplicate and save again.');
+    const methods = {
+        native: body?.methods?.native === true,
+        oidc: body?.methods?.oidc === true,
+        guest: body?.methods?.guest === true && guestEvents.length > 0
+    };
+    if (!host && meshRelayEnrollUrl) host = normalizedMeshRelayHost(new URL(meshRelayEnrollUrl).hostname);
+    if ((methods.native || methods.oidc) && (!host || !rawFingerprint)) {
+        throw new Error('Add the MeshRelay UDP host and its pinned fingerprint before enabling account sign-in.');
+    }
+    if (methods.oidc && !meshRelayEnrollUrl) throw new Error('Add the MeshRelay /enroll URL before enabling organization sign-in.');
+    return { meshRelayHost: host, meshRelayPort, meshRelayServerFingerprint: rawFingerprint, meshRelayEnrollUrl, methods, guestEvents };
 }
 
 const http = createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/healthz') {
-        sendJson(response, 200, { status: 'ready', voiceAvailable: true, organizationSignIn: true });
+        const methods = enabledMethods();
+        sendJson(response, 200, {
+            status: 'ready',
+            voiceAvailable: methods.native || methods.oidc || methods.guest,
+            methods
+        });
+        return;
+    }
+    if (request.method === 'GET' && request.url === '/chatter/ptt-audio-worklet.js') {
+        response.writeHead(200, {
+            'content-type': 'text/javascript; charset=utf-8',
+            'cache-control': 'no-cache',
+            'content-security-policy': "default-src 'none'",
+            'x-content-type-options': 'nosniff'
+        });
+        response.end(audioWorkletScript);
         return;
     }
     if (request.method === 'GET' && request.url === '/chatter/config') {
-        const savedDevice = decryptDeviceCookie(request.headers.cookie);
-        sendJson(response, 200, {
-            meshRelayEnrollUrl,
-            deviceAvailable: Boolean(savedDevice),
-            agency: savedDevice?.agency,
-            username: savedDevice?.username
-        });
+        void (async () => {
+            try {
+                const user = await cloudTakUserFromRequest(request);
+                const cloudTakUsername = user.cloudTakUsername;
+                const savedDevice = decryptDeviceCookie(request.headers.cookie, cloudTakUsername);
+                const legacyDeviceNeedsReenrollment = hasCookieValue(request.headers.cookie, legacyDeviceCookieName);
+                sendJson(response, 200, publicConfig(savedDevice, legacyDeviceNeedsReenrollment, user.systemAdmin), {
+                    'set-cookie': [...clearLegacyCookieHeaders(), clearLegacyEnrollmentCookieHeader()]
+                });
+            } catch (error) {
+                sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
+            }
+        })();
+        return;
+    }
+    if (request.method === 'GET' && request.url === '/chatter/admin/config') {
+        void (async () => {
+            try {
+                await requireSystemAdmin(request, response);
+                if (response.headersSent) return;
+                sendJson(response, 200, adminConfigPayload());
+            } catch (error) {
+                sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK administrator session.');
+            }
+        })();
+        return;
+    }
+    if (request.method === 'PUT' && request.url === '/chatter/admin/config') {
+        void (async () => {
+            if (!(await requireSameOriginJson(request, response, 'Update Chatter settings from CloudTAK.'))) return;
+            try {
+                await requireSystemAdmin(request, response);
+                if (response.headersSent) return;
+                const body = await readJsonBody(request, 131072);
+                const next = parseAdminConfig(body);
+                persistConfig(next);
+                runtimeConfig = next;
+                sendJson(response, 200, {
+                    status: 'saved',
+                    methods: enabledMethods(),
+                    guestEvents: next.guestEvents.map(({ id, label }) => ({ id, label }))
+                });
+            } catch (error) {
+                if (error instanceof CloudTakSessionError) {
+                    sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK administrator session.');
+                } else {
+                    sendJson(response, 400, { message: error instanceof Error ? error.message : 'Chatter settings could not be saved.' });
+                }
+            }
+        })();
         return;
     }
     if (request.method === 'GET' && request.url === '/chatter/enroll/complete') {
@@ -185,6 +663,38 @@ const http = createServer((request, response) => {
         response.end(enrollCompleteScript);
         return;
     }
+    if (request.method === 'POST' && request.url === '/chatter/enrollment/start') {
+        void (async () => {
+            if (request.headers.origin !== allowedOrigin
+                || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+                sendJson(response, 403, { message: 'Start the MeshRelay organization sign-in from Chatter.' });
+                return;
+            }
+            if (String(request.headers['content-type'] || '').toLowerCase().split(';', 1)[0].trim() !== 'application/json') {
+                sendJson(response, 415, { message: 'Start enrollment from Chatter.' });
+                return;
+            }
+            try {
+                const body = await readJsonBody(request);
+                if (typeof body?.attemptId !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/u.test(body.attemptId)) {
+                    sendJson(response, 400, { message: 'Chatter could not create a secure enrollment session. Try again.' });
+                    return;
+                }
+                const cloudTakUsername = await cloudTakUsernameFromRequest(request);
+                const state = {
+                    cloudTakUsername,
+                    attemptId: body.attemptId,
+                    expiresAt: Date.now() + enrollmentStateLifetime * 1000
+                };
+                sendJson(response, 200, { attemptId: state.attemptId }, {
+                    'set-cookie': enrollmentCookieHeader(state)
+                });
+            } catch (error) {
+                sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
+            }
+        })();
+        return;
+    }
     if (request.method === 'POST' && request.url === '/chatter/device/claim') {
         void (async () => {
             if (request.headers.origin !== allowedOrigin
@@ -199,11 +709,22 @@ const http = createServer((request, response) => {
 
             let authenticatedSession;
             try {
+                const cloudTakUsername = await cloudTakUsernameFromRequest(request);
                 const body = await readJsonBody(request);
+                if (typeof body?.attemptId !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/u.test(body.attemptId)) {
+                    throw new Error('This MeshRelay enrollment expired. Start again from Chatter.');
+                }
+                const enrollmentState = decryptEnrollmentState(request.headers.cookie, body.attemptId);
+                if (!enrollmentState
+                    || enrollmentState.cloudTakUsername !== cloudTakUsername
+                    || enrollmentState.attemptId !== body?.attemptId) {
+                    throw new Error('This MeshRelay enrollment expired or belongs to another CloudTAK sign-in. Start again from Chatter.');
+                }
+                if (!enabledMethods().oidc) throw new Error('MeshRelay organization sign-in is not enabled by your CloudTAK administrator.');
                 const result = await authenticate({
-                    host: meshRelayHost,
-                    port: meshRelayPort,
-                    serverFingerprint: meshRelayServerFingerprint,
+                    host: runtimeConfig.meshRelayHost,
+                    port: runtimeConfig.meshRelayPort,
+                    serverFingerprint: runtimeConfig.meshRelayServerFingerprint,
                     agency: body?.agency,
                     username: body?.username,
                     credential: body?.credential
@@ -213,9 +734,14 @@ const http = createServer((request, response) => {
                     throw new Error('MeshRelay did not return a new device key. Use the code from its self-enrollment page.');
                 }
                 const device = {
+                    cloudTakUsername,
                     agency: body.agency,
                     username: body.username,
-                    credential: result.deviceKey
+                    credential: result.deviceKey,
+                    meshRelayHost: runtimeConfig.meshRelayHost,
+                    meshRelayPort: runtimeConfig.meshRelayPort,
+                    meshRelayFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                    authMethod: 'oidc'
                 };
                 await authenticatedSession.close();
                 authenticatedSession = undefined;
@@ -224,13 +750,107 @@ const http = createServer((request, response) => {
                     agency: device.agency,
                     username: device.username
                 }, {
-                    'set-cookie': `${deviceCookieName}=${encryptDeviceCookie(device)}; Path=/chatter; Max-Age=${deviceCookieMaxAge}; HttpOnly; Secure; SameSite=Strict`
+                    'set-cookie': [
+                        setDeviceCookieHeader(cloudTakUsername, device),
+                        ...clearLegacyCookieHeaders(),
+                        clearEnrollmentCookieHeader(body.attemptId),
+                        clearLegacyEnrollmentCookieHeader()
+                    ]
                 });
             } catch (error) {
                 if (authenticatedSession) await authenticatedSession.close();
-                sendJson(response, 401, {
-                    message: error instanceof Error ? error.message : 'MeshRelay enrollment could not be completed.'
+                if (error instanceof CloudTakSessionError) {
+                    sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
+                } else {
+                    sendJson(response, 401, {
+                        message: error instanceof Error ? error.message : 'MeshRelay enrollment could not be completed.'
+                    });
+                }
+            }
+        })();
+        return;
+    }
+    if (request.method === 'POST' && request.url === '/chatter/device/login') {
+        void (async () => {
+            if (!(await requireSameOriginJson(request, response, 'Sign in from the Chatter panel.'))) return;
+            let authenticatedSession;
+            let cloudTakUsername;
+            try {
+                cloudTakUsername = await cloudTakUsernameFromRequest(request);
+                const waitSeconds = nativeLoginRemainingWait(cloudTakUsername);
+                if (waitSeconds > 0) {
+                    sendJson(response, 429, { message: `Too many MeshRelay sign-in attempts. Wait ${waitSeconds} seconds and try again.` }, {
+                        'retry-after': String(waitSeconds)
+                    });
+                    return;
+                }
+                const body = await readJsonBody(request, 4096);
+                if (!enabledMethods().native) throw new Error('MeshRelay username and password sign-in is not enabled by your CloudTAK administrator.');
+                if (typeof body?.password !== 'string' || body.password.length < 1 || Buffer.byteLength(body.password, 'utf8') > 1024) {
+                    throw new Error('Enter your MeshRelay password.');
+                }
+                const result = await authenticate({
+                    host: runtimeConfig.meshRelayHost,
+                    port: runtimeConfig.meshRelayPort,
+                    serverFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                    agency: body.agency,
+                    username: body.username,
+                    credential: body.password
                 });
+                nativeLoginFailures.delete(cloudTakUsername);
+                authenticatedSession = result.session;
+                if (result.deviceKey) {
+                    const device = {
+                        cloudTakUsername,
+                        agency: typeof body.agency === 'string' ? body.agency.trim() : '',
+                        username: typeof body.username === 'string' ? body.username.trim() : '',
+                        credential: result.deviceKey,
+                        meshRelayHost: runtimeConfig.meshRelayHost,
+                        meshRelayPort: runtimeConfig.meshRelayPort,
+                        meshRelayFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                        authMethod: 'native'
+                    };
+                    await authenticatedSession.close();
+                    authenticatedSession = undefined;
+                    sendJson(response, 200, {
+                        status: 'ready',
+                        deviceAvailable: true,
+                        agency: device.agency,
+                        username: device.username
+                    }, { 'set-cookie': setDeviceCookieHeader(cloudTakUsername, device) });
+                    return;
+                }
+                const sessionId = randomUUID();
+                pendingNativeSessions.set(sessionId, {
+                    cloudTakUsername,
+                    session: authenticatedSession,
+                    agency: typeof body.agency === 'string' ? body.agency.trim() : '',
+                    username: typeof body.username === 'string' ? body.username.trim() : '',
+                    meshRelayHost: runtimeConfig.meshRelayHost,
+                    meshRelayPort: runtimeConfig.meshRelayPort,
+                    meshRelayFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                    authMethod: 'native',
+                    expiresAt: Date.now() + 60_000
+                });
+                authenticatedSession = undefined;
+                setTimeout(() => {
+                    const pending = pendingNativeSessions.get(sessionId);
+                    if (!pending) return;
+                    pendingNativeSessions.delete(sessionId);
+                    void pending.session.close();
+                }, 60_000).unref?.();
+                sendJson(response, 200, {
+                    status: 'ready',
+                    deviceAvailable: false,
+                    sessionId,
+                    agency: typeof body.agency === 'string' ? body.agency.trim() : '',
+                    username: typeof body.username === 'string' ? body.username.trim() : ''
+                });
+            } catch (error) {
+                if (authenticatedSession) await authenticatedSession.close();
+                if (cloudTakUsername && !(error instanceof CloudTakSessionError)) recordNativeLoginFailure(cloudTakUsername);
+                if (error instanceof CloudTakSessionError) sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
+                else sendJson(response, 401, { message: error instanceof Error ? error.message : 'MeshRelay sign-in failed.' });
             }
         })();
         return;
@@ -240,7 +860,20 @@ const http = createServer((request, response) => {
             sendJson(response, 403, { message: 'Sign-out request did not come from CloudTAK.' });
             return;
         }
-        sendJson(response, 200, { status: 'signed-out' }, { 'set-cookie': clearDeviceCookieHeader() });
+        void (async () => {
+            try {
+                const cloudTakUsername = await cloudTakUsernameFromRequest(request);
+                sendJson(response, 200, { status: 'signed-out' }, {
+                    'set-cookie': [
+                        clearDeviceCookieHeader(cloudTakUsername),
+                        ...clearLegacyCookieHeaders(),
+                        clearLegacyEnrollmentCookieHeader()
+                    ]
+                });
+            } catch (error) {
+                sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
+            }
+        })();
         return;
     }
     response.writeHead(404, { 'cache-control': 'no-store' });
@@ -249,9 +882,59 @@ const http = createServer((request, response) => {
 
 const webSockets = new WebSocketServer({
     noServer: true,
-    maxPayload: 4096,
+    maxPayload: 12288,
     perMessageDeflate: false
 });
+
+function guestString(packet, state) {
+    if (state.offset + 2 > packet.length) throw new Error('short MeshRelay guest control string');
+    const length = packet.readUInt16BE(state.offset);
+    state.offset += 2;
+    if (state.offset + length > packet.length) throw new Error('short MeshRelay guest control value');
+    const value = packet.subarray(state.offset, state.offset + length).toString('utf8');
+    state.offset += length;
+    return value;
+}
+
+function parseGuestFloorPacket(packet) {
+    if (packet.length < 5 || packet[0] < 0x21 || packet[0] > 0x25) return undefined;
+    const channel = packet.readInt32BE(1);
+    const state = { offset: 5 };
+    try {
+        if (packet[0] === 0x21) {
+            const username = guestString(packet, state);
+            if (state.offset + 3 > packet.length) return undefined;
+            const duration = packet.readUInt16BE(state.offset);
+            const queuePosition = packet[state.offset + 2];
+            return { type: 'floor-granted', channel, username, duration, queuePosition };
+        }
+        if (packet[0] === 0x22) {
+            if (state.offset + 2 > packet.length) return undefined;
+            const reason = packet[state.offset];
+            const queuePosition = packet[state.offset + 1];
+            state.offset += 2;
+            return { type: 'floor-denied', channel, reason, queuePosition, holder: guestString(packet, state) };
+        }
+        if (packet[0] === 0x23) {
+            return { type: 'floor-preempted', channel, preemptedBy: guestString(packet, state) };
+        }
+        if (packet[0] === 0x24) return { type: 'floor-idle', channel };
+        return { type: 'floor-taken', channel, username: guestString(packet, state) };
+    } catch {
+        return undefined;
+    }
+}
+
+function guestNameMatches(value, expected) {
+    return value === expected || value.replace(/ \(Guest\)$/u, '') === expected;
+}
+
+function guestAudioSender(packet) {
+    if (packet.length < 9 || packet[0] !== 0xa0) return '';
+    const senderLength = packet.readUInt16BE(5);
+    if (7 + senderLength + 2 > packet.length) return '';
+    return packet.subarray(7, 7 + senderLength).toString('utf8');
+}
 
 http.on('upgrade', (request, socket, head) => {
     const origin = request.headers.origin;
@@ -268,10 +951,12 @@ http.on('upgrade', (request, socket, head) => {
 webSockets.on('connection', (webSocket, request) => {
     let handled = false;
     let gatewaySession;
+    let guestSocket;
     let heartbeatTimer;
     let joinTimer;
     let pendingChannel;
     let pendingChannelTimer;
+    let guestSessionEnding = false;
     let currentChannel = 0;
     let availableChannels = [];
     let availableChannelIds = new Set();
@@ -293,6 +978,9 @@ webSockets.on('connection', (webSocket, request) => {
         const shouldRelease = pttHeld || floorGranted;
         pttHeld = false;
         floorGranted = false;
+        if (guestSocket?.readyState === WebSocket.OPEN && shouldRelease) {
+            guestSocket.send(JSON.stringify({ type: 'ptt', down: false }));
+        }
         if (shouldRelease && gatewaySession && sessionCallsign && joinConfirmed) {
             void gatewaySession.send(createFloorRequestPacket(currentChannel, sessionCallsign, 0)).catch(() => {});
         }
@@ -301,6 +989,13 @@ webSockets.on('connection', (webSocket, request) => {
     const handleClientMessage = (commandRaw, commandIsBinary) => {
         if (webSocket.readyState !== 1) return;
         if (commandIsBinary) {
+            if (guestSocket) {
+                const frame = Buffer.isBuffer(commandRaw) ? commandRaw : Buffer.from(commandRaw);
+                if (guestSocket.readyState !== WebSocket.OPEN || !joinConfirmed || !pttHeld || !floorGranted
+                    || frame.length < 2 || frame.length > 4001 || frame[0] !== 0xb0) return;
+                guestSocket.send(frame, { binary: true });
+                return;
+            }
             if (!gatewaySession || !joinConfirmed || !pttHeld || !floorGranted || pendingChannel !== undefined) return;
             const frame = Buffer.isBuffer(commandRaw) ? commandRaw : Buffer.from(commandRaw);
             if (frame.length < 2 || frame.length > 4001 || (frame[0] !== 0x00 && frame[0] !== 0x10)) return;
@@ -322,6 +1017,47 @@ webSockets.on('connection', (webSocket, request) => {
             return;
         }
         if (!command || typeof command !== 'object') return;
+
+        if (guestSocket) {
+            if (command.type === 'ptt-down') {
+                if (!joinConfirmed || guestSocket.readyState !== WebSocket.OPEN || pttHeld) return;
+                pttHeld = true;
+                floorGranted = false;
+                webSocket.send(JSON.stringify({ type: 'floor-requesting', channel: currentChannel }));
+                guestSocket.send(JSON.stringify({ type: 'ptt', down: true }));
+                return;
+            }
+            if (command.type === 'ptt-up') {
+                releaseFloor(true);
+                return;
+            }
+            if (command.type === 'join-channel' && Number.isInteger(command.channel) && guestSocket.readyState === WebSocket.OPEN) {
+                if (pttHeld || floorGranted) {
+                    webSocket.send(JSON.stringify({ type: 'channel-error', message: 'Release push-to-talk before changing channels.' }));
+                    return;
+                }
+                if (!availableChannelIds.has(command.channel)) {
+                    webSocket.send(JSON.stringify({ type: 'channel-error', message: 'Choose a channel from the guest event channel list.' }));
+                    return;
+                }
+                if (pendingChannel !== undefined) {
+                    webSocket.send(JSON.stringify({ type: 'channel-error', message: 'A channel change is already in progress.' }));
+                    return;
+                }
+                if (command.channel === currentChannel) return;
+                pendingChannel = command.channel;
+                webSocket.send(JSON.stringify({ type: 'channel-switching', channel: command.channel }));
+                pendingChannelTimer = setTimeout(() => {
+                    const requestedChannel = pendingChannel;
+                    clearPendingChannel();
+                    if (requestedChannel !== undefined && webSocket.readyState === WebSocket.OPEN) {
+                        webSocket.send(JSON.stringify({ type: 'channel-error', channel: requestedChannel, message: 'MeshRelay did not confirm the channel change.' }));
+                    }
+                }, 5000);
+                guestSocket.send(JSON.stringify({ type: 'channel', channel: command.channel }));
+            }
+            return;
+        }
 
         if (command.type === 'ptt-down') {
             if (!gatewaySession || !joinConfirmed || pendingChannel !== undefined) {
@@ -402,6 +1138,7 @@ webSockets.on('connection', (webSocket, request) => {
         });
     };
     const stopSession = () => {
+        guestSessionEnding = true;
         clearInterval(heartbeatTimer);
         clearTimeout(joinTimer);
         clearPendingChannel();
@@ -409,6 +1146,162 @@ webSockets.on('connection', (webSocket, request) => {
         const activeSession = gatewaySession;
         gatewaySession = undefined;
         if (activeSession) void activeSession.close();
+        const activeGuestSocket = guestSocket;
+        guestSocket = undefined;
+        if (activeGuestSocket && activeGuestSocket.readyState < WebSocket.CLOSING) activeGuestSocket.close();
+    };
+
+    const startGuestSession = (guestEvent, guestName) => {
+        guestSessionEnding = false;
+        const invitation = new URL(guestEvent.url);
+        const eventToken = invitation.hash.slice(1);
+        sessionCallsign = guestName;
+        guestSocket = new WebSocket(`wss://${invitation.host}/ws/guest`, {
+            origin: invitation.origin,
+            handshakeTimeout: 8000,
+            maxPayload: 16384,
+            perMessageDeflate: false
+        });
+        joinTimer = setTimeout(() => {
+            if (!joinConfirmed && webSocket.readyState === WebSocket.OPEN) {
+                webSocket.send(JSON.stringify({ type: 'login-error', message: 'MeshRelay did not finish joining this guest event. Check the event link and try again.' }));
+                stopSession();
+                webSocket.close(1011, 'Guest event join timed out');
+            }
+        }, 12000);
+        guestSocket.on('open', () => {
+            if (webSocket.readyState !== WebSocket.OPEN) {
+                guestSocket?.close();
+                return;
+            }
+            guestSocket.send(JSON.stringify({ type: 'join', token: eventToken, name: sessionCallsign }));
+        });
+        guestSocket.on('message', (raw, isBinary) => {
+            if (webSocket.readyState !== WebSocket.OPEN) return;
+            if (isBinary) {
+                const packet = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+                const floor = parseGuestFloorPacket(packet);
+                if (floor) {
+                    if (floor.channel !== currentChannel) return;
+                    if (floor.type === 'floor-granted') {
+                        if (!guestNameMatches(floor.username, sessionCallsign)) return;
+                        if (!pttHeld) {
+                            guestSocket.send(JSON.stringify({ type: 'ptt', down: false }));
+                            return;
+                        }
+                        if (floor.queuePosition > 0) {
+                            webSocket.send(JSON.stringify({ type: 'floor-queued', channel: floor.channel, position: floor.queuePosition }));
+                            return;
+                        }
+                        floorGranted = true;
+                        webSocket.send(JSON.stringify({ type: 'floor-granted', channel: floor.channel }));
+                        return;
+                    }
+                    if (floor.type === 'floor-denied') {
+                        if (floor.queuePosition > 0 && pttHeld) {
+                            webSocket.send(JSON.stringify({ type: 'floor-queued', channel: floor.channel, position: floor.queuePosition }));
+                            return;
+                        }
+                        pttHeld = false;
+                        floorGranted = false;
+                        webSocket.send(JSON.stringify({ type: 'floor-denied', channel: floor.channel, reason: floor.reason, holder: floor.holder }));
+                        return;
+                    }
+                    if (floor.type === 'floor-preempted') {
+                        pttHeld = false;
+                        floorGranted = false;
+                        webSocket.send(JSON.stringify({ type: 'floor-preempted', channel: floor.channel, preemptedBy: floor.preemptedBy }));
+                        return;
+                    }
+                    if (floor.type === 'floor-idle') {
+                        webSocket.send(JSON.stringify({ type: 'floor-state', channel: floor.channel, holder: '' }));
+                        return;
+                    }
+                    if (floor.type === 'floor-taken') {
+                        webSocket.send(JSON.stringify({ type: 'floor-state', channel: floor.channel, holder: floor.username }));
+                        return;
+                    }
+                }
+                if (packet[0] === 0xa0 && !guestNameMatches(guestAudioSender(packet), sessionCallsign)) {
+                    webSocket.send(packet, { binary: true });
+                }
+                return;
+            }
+            let message;
+            try { message = JSON.parse(raw.toString('utf8')); } catch { return; }
+            if (message.type === 'joined') {
+                clearTimeout(joinTimer);
+                joinTimer = undefined;
+                const channels = Array.isArray(message.channels)
+                    ? message.channels.map((channel) => ({ id: channel.channel, name: channel.name })).filter((channel) => Number.isInteger(channel.id))
+                    : [];
+                if (channels.length === 0) {
+                    webSocket.send(JSON.stringify({ type: 'login-error', message: 'MeshRelay did not return channels for this guest event.' }));
+                    stopSession();
+                    return;
+                }
+                availableChannels = channels;
+                availableChannelIds = new Set(channels.map((channel) => channel.id));
+                currentChannel = availableChannelIds.has(message.channel) ? message.channel : channels[0].id;
+                joinConfirmed = true;
+                webSocket.send(JSON.stringify({
+                    type: 'authenticated',
+                    message: `Joined ${guestEvent.label} as a guest.`,
+                    voiceAvailable: true,
+                    callsign: sessionCallsign,
+                    agency: guestEvent.label,
+                    username: sessionCallsign,
+                    guest: true
+                }));
+                webSocket.send(JSON.stringify({ type: 'channels', channels: availableChannels, currentChannel }));
+                return;
+            }
+            if (message.type === 'tuned') {
+                if (!availableChannelIds.has(message.channel)) return;
+                if (pendingChannel !== undefined && pendingChannel !== message.channel) return;
+                clearPendingChannel();
+                currentChannel = message.channel;
+                webSocket.send(JSON.stringify({ type: 'channels', channels: availableChannels, currentChannel }));
+            } else if (message.type === 'refused') {
+                if (pendingChannel !== undefined) {
+                    const requestedChannel = pendingChannel;
+                    clearPendingChannel();
+                    webSocket.send(JSON.stringify({ type: 'channel-error', channel: requestedChannel, message: message.reason || 'MeshRelay refused that guest channel.' }));
+                } else {
+                    webSocket.send(JSON.stringify({ type: 'login-error', message: message.reason || 'MeshRelay refused this guest sign-in.' }));
+                    stopSession();
+                }
+            } else if (message.type === 'error') {
+                webSocket.send(JSON.stringify({ type: 'session-error', message: message.reason || 'The MeshRelay guest event ended.' }));
+                stopSession();
+            } else if (message.type === 'closed') {
+                webSocket.send(JSON.stringify({ type: 'session-error', message: message.reason === 'ended' ? 'This MeshRelay guest event has ended.' : 'The MeshRelay guest session closed.' }));
+                stopSession();
+            }
+        });
+        guestSocket.on('error', () => {
+            if (guestSessionEnding) return;
+            guestSessionEnding = true;
+            if (webSocket.readyState === WebSocket.OPEN) {
+                webSocket.send(JSON.stringify({
+                    type: joinConfirmed ? 'session-error' : 'login-error',
+                    message: joinConfirmed ? 'The MeshRelay guest connection failed.' : 'Chatter could not reach this MeshRelay guest event.'
+                }));
+                stopSession();
+            }
+        });
+        guestSocket.on('close', () => {
+            if (guestSessionEnding) return;
+            guestSessionEnding = true;
+            if (webSocket.readyState === WebSocket.OPEN) {
+                webSocket.send(JSON.stringify({
+                    type: joinConfirmed ? 'session-error' : 'login-error',
+                    message: joinConfirmed ? 'The MeshRelay guest connection closed.' : 'MeshRelay closed the guest event before joining.'
+                }));
+                stopSession();
+                if (!joinConfirmed) webSocket.close(1011, 'Guest event closed before join');
+            }
+        });
     };
 
     webSocket.once('message', async (raw, isBinary) => {
@@ -422,23 +1315,58 @@ webSockets.on('connection', (webSocket, request) => {
         try {
             const connection = JSON.parse(raw.toString('utf8'));
             if (Buffer.isBuffer(raw)) raw.fill(0);
-            if (!connection || connection.type !== 'connect') throw new Error('Send a Chatter connection request');
-            const device = decryptDeviceCookie(request.headers.cookie);
-            if (!device) throw new Error('Sign in through the MeshRelay organization page first.');
-            const agency = device.agency;
-            const username = device.username;
+            if (!connection || (connection.type !== 'connect' && connection.type !== 'guest-connect')) {
+                throw new Error('Send a Chatter connection request');
+            }
+            const cloudTakUser = await verifyCloudTakSession(connection.cloudTakToken);
+            delete connection.cloudTakToken;
             const enteredCallsign = typeof connection.callsign === 'string' ? connection.callsign.trim() : '';
-            sessionCallsign = validateCallsign(enteredCallsign || username);
-            const authentication = authenticate({
-                host: meshRelayHost,
-                port: meshRelayPort,
-                serverFingerprint: meshRelayServerFingerprint,
-                agency,
-                username,
-                credential: device.credential
-            });
+            let agency;
+            let username;
+            let result;
+            if (connection.type === 'guest-connect') {
+                if (!enabledMethods().guest) throw new Error('Guest event sign-in is not enabled by your CloudTAK administrator.');
+                const guestEvent = runtimeConfig.guestEvents.find((event) => event.id === connection.eventId);
+                if (!guestEvent) throw new Error('That MeshRelay guest event is no longer available. Ask your administrator to check the Chatter event list.');
+                sessionCallsign = validateCallsign(enteredCallsign);
+                startGuestSession(guestEvent, sessionCallsign);
+                webSocket.on('message', handleClientMessage);
+                return;
+            }
 
-            const result = await authentication;
+            let existingSession;
+            if (typeof connection.nativeSessionId === 'string') {
+                const pending = pendingNativeSessions.get(connection.nativeSessionId);
+                pendingNativeSessions.delete(connection.nativeSessionId);
+                if (pending && pending.expiresAt > Date.now() && pending.cloudTakUsername === cloudTakUser.cloudTakUsername) {
+                    existingSession = pending;
+                }
+                if (!existingSession) throw new Error('Your MeshRelay sign-in expired. Enter your credentials again.');
+            }
+            const device = decryptDeviceCookie(request.headers.cookie, cloudTakUser.cloudTakUsername);
+            if (!existingSession && !device) {
+                throw new Error('Sign in with MeshRelay username and password or continue with organization sign-in first.');
+            }
+            agency = existingSession?.agency || device?.agency;
+            username = existingSession?.username || device?.username;
+            const authMethod = existingSession?.authMethod || device?.authMethod;
+            if (existingSession && (existingSession.meshRelayHost !== runtimeConfig.meshRelayHost
+                || existingSession.meshRelayPort !== runtimeConfig.meshRelayPort
+                || existingSession.meshRelayFingerprint !== runtimeConfig.meshRelayServerFingerprint)) {
+                throw new Error('Chatter MeshRelay settings changed during sign-in. Enter your credentials again.');
+            }
+            if (!enabledMethods()[authMethod]) throw new Error('This MeshRelay sign-in method has been disabled by your CloudTAK administrator. Sign in using an enabled option.');
+            sessionCallsign = validateCallsign(enteredCallsign || username);
+            result = existingSession
+                ? { authenticated: true, message: 'MeshRelay account verified.', session: existingSession.session }
+                : await authenticate({
+                    host: runtimeConfig.meshRelayHost,
+                    port: runtimeConfig.meshRelayPort,
+                    serverFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                    agency,
+                    username,
+                    credential: device.credential
+                });
             gatewaySession = result.session;
             gatewaySession.onPacket = (packet) => {
                 if (webSocket.readyState !== 1) return;
@@ -604,6 +1532,7 @@ webSockets.on('connection', (webSocket, request) => {
             if (webSocket.readyState !== 1) return;
             webSocket.send(JSON.stringify({
                 type: 'login-error',
+                cloudTakSessionError: error instanceof CloudTakSessionError,
                 message: error instanceof Error ? error.message : 'MeshRelay sign-in failed'
             }));
             setTimeout(() => webSocket.close(1008, 'Sign-in failed'), 1500);

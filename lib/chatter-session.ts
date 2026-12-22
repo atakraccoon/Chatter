@@ -1,25 +1,43 @@
 import { computed, ref } from 'vue';
+import { Preferences } from '@capacitor/preferences';
 import { PttAudioEngine } from './ptt-audio.js';
+import { GuestAudioEngine } from './guest-audio.js';
 
 type GatewayMessage = {
     type?: string;
     message?: string;
+    cloudTakSessionError?: boolean;
     voiceAvailable?: boolean;
     channels?: ChannelOption[];
     currentChannel?: number;
     agency?: string;
     username?: string;
+    credential?: string;
+    attemptId?: string;
     channel?: number;
     callsign?: string;
     position?: number;
     reason?: number;
     holder?: string;
     preemptedBy?: string;
+    eventId?: string;
+    nativeSessionId?: string;
+    guest?: boolean;
 };
 
 type ChannelOption = {
     id: number;
     name: string;
+};
+
+export type GuestEventOption = { id: string; label: string };
+export type ChatterAdminSettings = {
+    meshRelayHost: string;
+    meshRelayPort: number;
+    meshRelayServerFingerprint: string;
+    meshRelayEnrollUrl: string;
+    methods: { native: boolean; oidc: boolean; guest: boolean };
+    guestEvents: Array<{ id?: string; label: string; url: string }>;
 };
 
 export type PttDockPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
@@ -29,6 +47,7 @@ const PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-position';
 const LEGACY_PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-side';
 const PTT_MODE_STORAGE_KEY = 'cloudtak-chatter-ptt-mode';
 const PTT_KEY_CODE_STORAGE_KEY = 'cloudtak-chatter-ptt-key-code';
+const ENROLLMENT_SESSION_STORAGE_KEY = 'cloudtak-chatter-enrollment-attempt';
 
 function isPttDockPosition(value: string | null): value is PttDockPosition {
     return value === 'top-left' || value === 'top-right' || value === 'bottom-left' || value === 'bottom-right';
@@ -71,6 +90,22 @@ export const busy = ref(false);
 export const configLoaded = ref(false);
 export const deviceAvailable = ref(false);
 export const enrollmentUrl = ref('');
+export const signInMethods = ref({ native: false, oidc: false, guest: false });
+export const guestEvents = ref<GuestEventOption[]>([]);
+export const systemAdmin = ref(false);
+export const adminSettings = ref<ChatterAdminSettings>({
+    meshRelayHost: '',
+    meshRelayPort: 5000,
+    meshRelayServerFingerprint: '',
+    meshRelayEnrollUrl: '',
+    methods: { native: true, oidc: true, guest: false },
+    guestEvents: []
+});
+export const adminSettingsBusy = ref(false);
+export const adminSettingsStatus = ref('');
+export const guestName = ref('');
+export const selectedGuestEventId = ref('');
+export const guestMode = ref(false);
 export const authenticated = ref(false);
 export const channels = ref<ChannelOption[]>([]);
 export const currentChannel = ref<number>();
@@ -92,6 +127,8 @@ export const pageVisible = ref(!document.hidden);
 let receiveActivityTimer: number | undefined;
 let socket: WebSocket | undefined;
 let audioEngine: PttAudioEngine | undefined;
+let guestAudioEngine: GuestAudioEngine | undefined;
+let nativeSessionId: string | undefined;
 let pttGeneration = 0;
 let reconnectingForCallsignChange = false;
 let channelToRestoreAfterCallsignChange: number | undefined;
@@ -107,6 +144,93 @@ export const canSignIn = computed(() => !busy.value && !authenticated.value);
 let enrollmentChannel: BroadcastChannel | undefined;
 let enrollmentPopup: Window | null = null;
 let enrollmentPopupTimer: number | undefined;
+let enrollmentAttemptId: string | undefined;
+let cloudTakIdentity = '';
+let cloudTakIdentityInitialized = false;
+let configLoadGeneration = 0;
+
+async function readCloudTAKToken(): Promise<string> {
+    try {
+        const { value } = await Preferences.get({ key: 'token' });
+        if (value) return value;
+    } catch {
+        throw new Error('Chatter could not read the CloudTAK sign-in session. Sign in to CloudTAK again and reopen Chatter.');
+    }
+    throw new Error('Sign in to CloudTAK before connecting Chatter.');
+}
+
+async function authenticatedGatewayFetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const token = await readCloudTAKToken();
+    const headers = new Headers(init.headers);
+    headers.set('authorization', `Bearer ${token}`);
+    return fetch(path, {
+        ...init,
+        headers,
+        credentials: 'same-origin'
+    });
+}
+
+async function gatewayErrorMessage(response: Response, fallback: string): Promise<string> {
+    const result = await response.json().catch(() => ({})) as { message?: string };
+    return typeof result.message === 'string' ? result.message : fallback;
+}
+
+function resetVoiceSessionForIdentityChange(): void {
+    const popup = enrollmentPopup;
+    finishEnrollmentWait();
+    popup?.close();
+    reconnectingForCallsignChange = false;
+    channelToRestoreAfterCallsignChange = undefined;
+    releasePtt();
+    audioEngine?.close();
+    guestAudioEngine?.close();
+    audioEngine = undefined;
+    guestAudioEngine = undefined;
+    microphoneEnabled.value = false;
+    microphones.value = [];
+    selectedMicrophone.value = '';
+    channels.value = [];
+    currentChannel.value = undefined;
+    selectedChannel.value = '';
+    pendingChannel.value = undefined;
+    activeCallsign.value = '';
+    agency.value = '';
+    username.value = '';
+    authenticated.value = false;
+    busy.value = false;
+    setFloorInactive();
+    const activeSocket = socket;
+    socket = undefined;
+    activeSocket?.close(1000, 'CloudTAK identity changed');
+}
+
+export function syncCloudTAKIdentity(value: string | null | undefined): void {
+    const nextIdentity = typeof value === 'string' ? value : '';
+    if (!cloudTakIdentityInitialized) {
+        cloudTakIdentityInitialized = true;
+        cloudTakIdentity = nextIdentity;
+        return;
+    }
+    if (nextIdentity === cloudTakIdentity) return;
+
+    cloudTakIdentity = nextIdentity;
+    configLoadGeneration += 1;
+    configLoaded.value = false;
+    deviceAvailable.value = false;
+    enrollmentUrl.value = '';
+    signInMethods.value = { native: false, oidc: false, guest: false };
+    guestEvents.value = [];
+    systemAdmin.value = false;
+    guestMode.value = false;
+    nativeSessionId = undefined;
+    resetVoiceSessionForIdentityChange();
+    if (!nextIdentity) {
+        status.value = 'CloudTAK signed out. Chatter is disconnected; your saved MeshRelay device stays with your CloudTAK account.';
+        return;
+    }
+    status.value = 'CloudTAK account changed. Loading this account’s Chatter device…';
+    void loadGatewayConfig();
+}
 
 export function setPttDockPosition(position: PttDockPosition): void {
     pttDockPosition.value = position;
@@ -177,6 +301,7 @@ export function syncCallsignFromCloudTAK(value: string | undefined): void {
         status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
         return;
     }
+    if (guestMode.value) return;
     if (!authenticated.value || !deviceAvailable.value || activeCallsign.value === nextCallsign) return;
     if (reconnectingForCallsignChange || socket?.readyState !== WebSocket.OPEN) return;
 
@@ -202,6 +327,8 @@ function setFloorInactive(message?: string): void {
     floorGranted.value = false;
     audioEngine?.setCaptureEnabled(false);
     audioEngine?.setPlaybackMuted(false);
+    guestAudioEngine?.setCaptureEnabled(false);
+    guestAudioEngine?.setPlaybackMuted(false);
     if (message) floorStatus.value = message;
 }
 
@@ -222,7 +349,7 @@ export async function startPtt(event?: PointerEvent | KeyboardEvent): Promise<vo
             button.setPointerCapture(event.pointerId);
         }
     }
-    if (!canPushToTalk.value || !audioEngine || pttHeld.value || floorRequesting.value || floorGranted.value) return;
+    if (!canPushToTalk.value || (!audioEngine && !guestAudioEngine) || pttHeld.value || floorRequesting.value || floorGranted.value) return;
     clearReceiveActivity();
     const generation = pttGeneration + 1;
     pttGeneration = generation;
@@ -230,7 +357,8 @@ export async function startPtt(event?: PointerEvent | KeyboardEvent): Promise<vo
     floorRequesting.value = true;
     floorStatus.value = 'Requesting the MeshRelay floor…';
     try {
-        await audioEngine.resume();
+        if (guestMode.value) await guestAudioEngine?.resume();
+        else await audioEngine?.resume();
         if (pttGeneration !== generation || !pttHeld.value || !canPushToTalk.value || socket?.readyState !== WebSocket.OPEN) return;
         socket.send(JSON.stringify({ type: 'ptt-down' }));
     } catch {
@@ -286,11 +414,34 @@ function audioCallbacks() {
     };
 }
 
+function guestAudioCallbacks() {
+    return {
+        onAudioFrame(frame: Uint8Array) {
+            if (!pttHeld.value || !floorGranted.value || socket?.readyState !== WebSocket.OPEN) return;
+            try {
+                const packet = new ArrayBuffer(frame.byteLength);
+                new Uint8Array(packet).set(frame);
+                socket.send(packet);
+            } catch {
+                releasePtt();
+                audioStatus.value = 'The guest voice connection closed while sending audio.';
+            }
+        },
+        onAudioActivity(sender: string) {
+            audioStatus.value = `Incoming MeshRelay guest audio from ${sender} is reaching Chatter.`;
+            noteReceiveActivity();
+        },
+        onWarning(message: string) {
+            audioStatus.value = message;
+        }
+    };
+}
+
 async function refreshMicrophones(): Promise<void> {
     try {
         microphones.value = await PttAudioEngine.listMicrophones();
         if (!selectedMicrophone.value && microphones.value.length > 0) {
-            selectedMicrophone.value = audioEngine?.deviceId || microphones.value[0].deviceId;
+            selectedMicrophone.value = audioEngine?.deviceId || guestAudioEngine?.deviceId || microphones.value[0].deviceId;
         }
     } catch {
         audioStatus.value = 'Chatter could not list available microphones.';
@@ -303,27 +454,36 @@ export async function enableMicrophone(): Promise<void> {
     microphoneBusy.value = true;
     audioStatus.value = microphoneEnabled.value ? 'Resuming voice audio…' : 'Requesting microphone permission…';
     try {
-        if (microphoneEnabled.value && audioEngine) {
-            await audioEngine.resume();
+        if (microphoneEnabled.value && (audioEngine || guestAudioEngine)) {
+            if (guestMode.value) await guestAudioEngine?.resume();
+            else await audioEngine?.resume();
             audioStatus.value = 'Voice audio is ready. The microphone stream remains open while you stay signed in.';
             return;
         }
-        const nextEngine = await PttAudioEngine.create(selectedMicrophone.value, audioCallbacks());
+        const nextEngine = guestMode.value
+            ? await GuestAudioEngine.create(selectedMicrophone.value, guestAudioCallbacks())
+            : await PttAudioEngine.create(selectedMicrophone.value, audioCallbacks());
         if (!authenticated.value || socket !== activeSocket) {
             nextEngine.close();
             return;
         }
-        const previousEngine = audioEngine;
-        audioEngine = nextEngine;
-        previousEngine?.close();
-        audioEngine.setCaptureEnabled(false);
+        audioEngine?.close();
+        guestAudioEngine?.close();
+        if (nextEngine instanceof GuestAudioEngine) {
+            guestAudioEngine = nextEngine;
+            audioEngine = undefined;
+        } else {
+            audioEngine = nextEngine;
+            guestAudioEngine = undefined;
+        }
+        nextEngine.setCaptureEnabled(false);
         microphoneEnabled.value = true;
         selectedMicrophone.value = nextEngine.deviceId || selectedMicrophone.value;
         audioStatus.value = 'Microphone enabled. Chatter keeps permission active while this session stays connected.';
         await refreshMicrophones();
     } catch (error) {
-        microphoneEnabled.value = Boolean(audioEngine);
-        if (audioEngine?.deviceId) selectedMicrophone.value = audioEngine.deviceId;
+        microphoneEnabled.value = Boolean(audioEngine || guestAudioEngine);
+        if (audioEngine?.deviceId || guestAudioEngine?.deviceId) selectedMicrophone.value = audioEngine?.deviceId || guestAudioEngine?.deviceId || '';
         audioStatus.value = error instanceof Error ? error.message : 'Microphone access could not be started.';
     } finally {
         microphoneBusy.value = false;
@@ -351,6 +511,8 @@ function handleFloorMessage(reply: GatewayMessage): boolean {
         floorHolder.value = activeCallsign.value;
         audioEngine?.setPlaybackMuted(true);
         audioEngine?.setCaptureEnabled(true);
+        guestAudioEngine?.setPlaybackMuted(true);
+        guestAudioEngine?.setCaptureEnabled(true);
         floorStatus.value = `Transmitting as ${activeCallsign.value}. Release to stop.`;
     } else if (reply.type === 'floor-released') {
         setFloorInactive('Push-to-talk is released.');
@@ -375,9 +537,13 @@ function handleFloorMessage(reply: GatewayMessage): boolean {
 function handleGatewayMessage(event: MessageEvent): void {
     if (typeof event.data !== 'string') {
         if (event.data instanceof ArrayBuffer) {
-            audioEngine?.receiveMeshRelayPacket(event.data);
+            if (guestMode.value) guestAudioEngine?.receiveGuestPacket(event.data, currentChannel.value, activeCallsign.value);
+            else audioEngine?.receiveMeshRelayPacket(event.data);
         } else if (event.data instanceof Blob) {
-            void event.data.arrayBuffer().then((packet) => audioEngine?.receiveMeshRelayPacket(packet));
+            void event.data.arrayBuffer().then((packet) => {
+                if (guestMode.value) guestAudioEngine?.receiveGuestPacket(packet, currentChannel.value, activeCallsign.value);
+                else audioEngine?.receiveMeshRelayPacket(packet);
+            });
         }
         return;
     }
@@ -395,11 +561,12 @@ function handleGatewayMessage(event: MessageEvent): void {
     if (handleFloorMessage(reply)) return;
     if (reply.type === 'authenticated') {
         authenticated.value = true;
+        guestMode.value = reply.guest === true;
         busy.value = false;
         agency.value = reply.agency || agency.value;
         username.value = reply.username || username.value;
         activeCallsign.value = reply.callsign || username.value.trim();
-        if (callsignSentForConnection !== callsign.value.trim()) {
+        if (!guestMode.value && callsignSentForConnection !== callsign.value.trim()) {
             syncCallsignFromCloudTAK(callsign.value);
             return;
         }
@@ -441,6 +608,7 @@ function handleGatewayMessage(event: MessageEvent): void {
         status.value = reply.message || 'MeshRelay rejected the CloudTAK callsign. Correct it in CloudTAK Settings.';
         socket?.close();
     } else if (reply.type === 'session-error') {
+        guestMode.value = false;
         authenticated.value = false;
         busy.value = false;
         channels.value = [];
@@ -451,44 +619,125 @@ function handleGatewayMessage(event: MessageEvent): void {
         status.value = reply.message || 'The MeshRelay session disconnected. Sign in again.';
         socket?.close();
     } else if (reply.type === 'login-error') {
+        const wasGuestSession = guestMode.value;
         authenticated.value = false;
         busy.value = false;
-        deviceAvailable.value = false;
         channels.value = [];
         currentChannel.value = undefined;
         selectedChannel.value = '';
         pendingChannel.value = undefined;
+        guestMode.value = false;
         status.value = reply.message || 'MeshRelay sign-in failed.';
-        void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
+        if (!reply.cloudTakSessionError && !wasGuestSession) {
+            deviceAvailable.value = false;
+            void authenticatedGatewayFetch('/chatter/device/logout', { method: 'POST' }).catch(() => {});
+        }
     } else {
         status.value = reply.message || 'Chatter could not complete that request.';
     }
 }
 
 async function loadGatewayConfig(): Promise<void> {
+    const generation = ++configLoadGeneration;
     try {
-        const response = await fetch('/chatter/config', { credentials: 'same-origin' });
-        if (!response.ok) throw new Error('Chatter gateway configuration is unavailable.');
+        const response = await authenticatedGatewayFetch('/chatter/config');
+        if (!response.ok) throw new Error(await gatewayErrorMessage(response, 'Chatter gateway configuration is unavailable.'));
         const config = await response.json() as {
             meshRelayEnrollUrl?: string;
+            methods?: { native?: boolean; oidc?: boolean; guest?: boolean };
+            guestEvents?: GuestEventOption[];
+            systemAdmin?: boolean;
             deviceAvailable?: boolean;
+            legacyDeviceNeedsReenrollment?: boolean;
             agency?: string;
             username?: string;
         };
+        if (generation !== configLoadGeneration) return;
         enrollmentUrl.value = typeof config.meshRelayEnrollUrl === 'string' ? config.meshRelayEnrollUrl : '';
+        signInMethods.value = {
+            native: config.methods?.native === true,
+            oidc: config.methods?.oidc === true,
+            guest: config.methods?.guest === true
+        };
+        guestEvents.value = Array.isArray(config.guestEvents) ? config.guestEvents : [];
+        if (!guestEvents.value.some((event) => event.id === selectedGuestEventId.value)) {
+            selectedGuestEventId.value = guestEvents.value[0]?.id || '';
+        }
+        systemAdmin.value = config.systemAdmin === true;
         deviceAvailable.value = config.deviceAvailable === true;
         if (deviceAvailable.value) {
             agency.value = config.agency || '';
             username.value = config.username || '';
             status.value = 'A MeshRelay device is saved securely in this browser.';
-        } else if (!enrollmentUrl.value) {
-            status.value = 'MeshRelay organization sign-in is not configured on the Chatter gateway.';
+        } else {
+            agency.value = '';
+            username.value = '';
+            if (!signInMethods.value.native && !signInMethods.value.oidc && !signInMethods.value.guest) {
+                status.value = 'Chatter sign-in options are not configured yet. Ask your CloudTAK administrator to open Chatter settings.';
+            } else if (config.legacyDeviceNeedsReenrollment) {
+                status.value = 'Security update: sign in once to link this MeshRelay device to your CloudTAK account.';
+            }
         }
+        if (systemAdmin.value) await loadAdminSettings(generation);
     } catch (error) {
-        status.value = error instanceof Error ? error.message : 'Chatter gateway configuration is unavailable.';
+        if (generation === configLoadGeneration) {
+            status.value = error instanceof Error ? error.message : 'Chatter gateway configuration is unavailable.';
+        }
     } finally {
-        configLoaded.value = true;
+        if (generation === configLoadGeneration) configLoaded.value = true;
     }
+}
+
+async function loadAdminSettings(generation: number): Promise<void> {
+    const response = await authenticatedGatewayFetch('/chatter/admin/config');
+    if (!response.ok) throw new Error(await gatewayErrorMessage(response, 'Chatter administrator settings could not be loaded.'));
+    const config = await response.json() as ChatterAdminSettings;
+    if (generation !== configLoadGeneration) return;
+    adminSettings.value = {
+        meshRelayHost: config.meshRelayHost || '',
+        meshRelayPort: Number(config.meshRelayPort) || 5000,
+        meshRelayServerFingerprint: config.meshRelayServerFingerprint || '',
+        meshRelayEnrollUrl: config.meshRelayEnrollUrl || '',
+        methods: {
+            native: config.methods?.native === true,
+            oidc: config.methods?.oidc === true,
+            guest: config.methods?.guest === true
+        },
+        guestEvents: Array.isArray(config.guestEvents) ? config.guestEvents : []
+    };
+}
+
+export async function saveAdminSettings(): Promise<void> {
+    if (!systemAdmin.value || adminSettingsBusy.value) return;
+    adminSettingsBusy.value = true;
+    adminSettingsStatus.value = 'Saving Chatter settings…';
+    try {
+        const response = await authenticatedGatewayFetch('/chatter/admin/config', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(adminSettings.value)
+        });
+        if (!response.ok) throw new Error(await gatewayErrorMessage(response, 'Chatter settings could not be saved.'));
+        adminSettingsStatus.value = 'Chatter settings saved. These sign-in options are now available to CloudTAK users.';
+        configLoaded.value = false;
+        await loadGatewayConfig();
+    } catch (error) {
+        adminSettingsStatus.value = error instanceof Error ? error.message : 'Chatter settings could not be saved.';
+    } finally {
+        adminSettingsBusy.value = false;
+    }
+}
+
+export function addGuestEvent(): void {
+    if (adminSettings.value.guestEvents.length >= 20) {
+        adminSettingsStatus.value = 'Chatter supports up to 20 guest events.';
+        return;
+    }
+    adminSettings.value.guestEvents.push({ label: '', url: '' });
+}
+
+export function removeGuestEvent(index: number): void {
+    adminSettings.value.guestEvents.splice(index, 1);
 }
 
 function finishEnrollmentWait(): void {
@@ -497,6 +746,16 @@ function finishEnrollmentWait(): void {
     if (enrollmentPopupTimer !== undefined) window.clearInterval(enrollmentPopupTimer);
     enrollmentPopupTimer = undefined;
     enrollmentPopup = null;
+    if (enrollmentAttemptId) {
+        try {
+            if (window.sessionStorage.getItem(ENROLLMENT_SESSION_STORAGE_KEY) === enrollmentAttemptId) {
+                window.sessionStorage.removeItem(ENROLLMENT_SESSION_STORAGE_KEY);
+            }
+        } catch {
+            // A blocked sessionStorage is reported by the enrollment callback.
+        }
+    }
+    enrollmentAttemptId = undefined;
 }
 
 export function signInWithOrganization(): void {
@@ -511,33 +770,22 @@ export function signInWithOrganization(): void {
     }
 
     finishEnrollmentWait();
-    enrollmentChannel = new BroadcastChannel('cloudtak-chatter-enrollment-v1');
-    enrollmentChannel.addEventListener('message', (event: MessageEvent<GatewayMessage>) => {
-        const reply = event.data;
-        if (reply.type === 'chatter-enrollment-error') {
-            finishEnrollmentWait();
-            busy.value = false;
-            status.value = reply.message || 'MeshRelay enrollment could not be completed.';
-            return;
-        }
-        if (reply.type !== 'chatter-device-ready') return;
-        agency.value = reply.agency || '';
-        username.value = reply.username || '';
-        deviceAvailable.value = true;
-        finishEnrollmentWait();
-        busy.value = false;
-        status.value = 'MeshRelay account enrolled. Connecting to voice…';
-        connectToMeshRelay();
-    });
-
-    enrollmentPopup = window.open(enrollmentUrl.value, 'chatter-meshrelay-enrollment', 'popup,width=620,height=780');
+    const attemptId = window.crypto.randomUUID();
+    try {
+        window.sessionStorage.setItem(ENROLLMENT_SESSION_STORAGE_KEY, attemptId);
+    } catch {
+        status.value = 'This browser blocked the secure enrollment handoff. Allow site storage for CloudTAK and try again.';
+        return;
+    }
+    enrollmentAttemptId = attemptId;
+    enrollmentPopup = window.open('about:blank', `chatter-meshrelay-enrollment-${attemptId}`, 'popup,width=620,height=780');
     if (!enrollmentPopup) {
         finishEnrollmentWait();
         status.value = 'The sign-in window was blocked. Allow pop-ups for CloudTAK and try again.';
         return;
     }
     busy.value = true;
-    status.value = 'Sign in on the MeshRelay page, show your one-time code, then choose Continue to Chatter.';
+    status.value = 'Preparing a secure MeshRelay sign-in…';
     enrollmentPopupTimer = window.setInterval(() => {
         if (enrollmentPopup?.closed) {
             finishEnrollmentWait();
@@ -545,45 +793,199 @@ export function signInWithOrganization(): void {
             status.value = 'The MeshRelay sign-in window closed before Chatter received an enrollment code.';
         }
     }, 500);
+    void (async () => {
+        try {
+            const response = await authenticatedGatewayFetch('/chatter/enrollment/start', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ attemptId })
+            });
+            if (!response.ok) throw new Error(await gatewayErrorMessage(response, 'Chatter could not start the MeshRelay sign-in.'));
+            const result = await response.json() as { attemptId?: string };
+            if (result.attemptId !== attemptId) {
+                throw new Error('Chatter received an invalid enrollment session. Try again.');
+            }
+            if (!enrollmentPopup || enrollmentPopup.closed) {
+                throw new Error('The MeshRelay sign-in window closed before Chatter could start enrollment.');
+            }
+            enrollmentChannel = new BroadcastChannel(`cloudtak-chatter-enrollment-v1:${result.attemptId}`);
+            enrollmentChannel.addEventListener('message', (event: MessageEvent<GatewayMessage>) => {
+                const reply = event.data;
+                if (reply.attemptId !== enrollmentAttemptId) return;
+                if (reply.type === 'chatter-enrollment-error') {
+                    finishEnrollmentWait();
+                    busy.value = false;
+                    status.value = reply.message || 'MeshRelay enrollment could not be completed.';
+                    return;
+                }
+                if (reply.type !== 'chatter-enrollment-code') return;
+                finishEnrollmentWait();
+                void claimEnrollmentCode(reply);
+            });
+            enrollmentPopup.location.replace(enrollmentUrl.value);
+            status.value = 'Sign in on the MeshRelay page, show your one-time code, then choose Continue to Chatter.';
+        } catch (error) {
+            const popup = enrollmentPopup;
+            finishEnrollmentWait();
+            popup?.close();
+            busy.value = false;
+            status.value = error instanceof Error ? error.message : 'Chatter could not start the MeshRelay sign-in.';
+        }
+    })();
 }
 
-export function connectToMeshRelay(): void {
-    if (!deviceAvailable.value || busy.value || authenticated.value) return;
+async function claimEnrollmentCode(enrollment: GatewayMessage): Promise<void> {
+    if (!enrollment.attemptId || !enrollment.agency || !enrollment.username || !enrollment.credential) {
+        finishEnrollmentWait();
+        busy.value = false;
+        status.value = 'MeshRelay returned an incomplete enrollment code. Request a new code and try again.';
+        return;
+    }
+    status.value = 'Saving this MeshRelay device to your CloudTAK account…';
+    try {
+        const response = await authenticatedGatewayFetch('/chatter/device/claim', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                attemptId: enrollment.attemptId,
+                agency: enrollment.agency,
+                username: enrollment.username,
+                credential: enrollment.credential
+            })
+        });
+        if (!response.ok) throw new Error(await gatewayErrorMessage(response, 'MeshRelay enrollment could not be completed.'));
+        const result = await response.json() as { agency?: string; username?: string };
+        agency.value = result.agency || enrollment.agency;
+        username.value = result.username || enrollment.username;
+        deviceAvailable.value = true;
+        finishEnrollmentWait();
+        busy.value = false;
+        status.value = 'MeshRelay account enrolled. Connecting to voice…';
+        await connectToMeshRelay();
+    } catch (error) {
+        finishEnrollmentWait();
+        busy.value = false;
+        status.value = error instanceof Error ? error.message : 'MeshRelay enrollment could not be completed.';
+    }
+}
+
+export async function signInWithMeshRelay(agencyInput: string, usernameInput: string, passwordInput: string): Promise<void> {
+    if (!canSignIn.value || !signInMethods.value.native) return;
+    guestMode.value = false;
+    const cleanAgency = agencyInput.trim();
+    const cleanUsername = usernameInput.trim();
+    if (!cleanAgency || !cleanUsername || !passwordInput) {
+        status.value = 'Enter your MeshRelay agency, username, and password.';
+        return;
+    }
     if (callsign.value.trim().length > 64) {
         status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
         return;
     }
     busy.value = true;
-    authenticated.value = false;
-    status.value = 'Checking the saved MeshRelay device…';
-    socket?.close();
+    status.value = 'Checking your MeshRelay account…';
     try {
-        socket = new WebSocket(gatewayUrl());
-        socket.binaryType = 'arraybuffer';
+        const response = await authenticatedGatewayFetch('/chatter/device/login', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ agency: cleanAgency, username: cleanUsername, password: passwordInput })
+        });
+        if (!response.ok) throw new Error(await gatewayErrorMessage(response, 'MeshRelay sign-in failed.'));
+        const result = await response.json() as { agency?: string; username?: string; deviceAvailable?: boolean; sessionId?: string };
+        agency.value = result.agency || cleanAgency;
+        username.value = result.username || cleanUsername;
+        nativeSessionId = result.sessionId;
+        deviceAvailable.value = result.deviceAvailable === true;
+        busy.value = false;
+        status.value = 'MeshRelay account verified. Connecting to voice…';
+        await connectToMeshRelay();
+    } catch (error) {
+        busy.value = false;
+        status.value = error instanceof Error ? error.message : 'MeshRelay sign-in failed.';
+    }
+}
+
+export async function signInToGuestEvent(eventId: string, name: string): Promise<void> {
+    if (!canSignIn.value || !signInMethods.value.guest) return;
+    const event = guestEvents.value.find((item) => item.id === eventId);
+    const cleanName = name.trim();
+    if (!event) {
+        status.value = 'Choose an available guest event.';
+        return;
+    }
+    if (!cleanName || cleanName.length > 64 || /[\u0000-\u001f\u007f]/u.test(cleanName)) {
+        status.value = 'Enter a guest name of 1 to 64 characters.';
+        return;
+    }
+    selectedGuestEventId.value = eventId;
+    guestName.value = cleanName;
+    guestMode.value = true;
+    activeCallsign.value = cleanName;
+    callsignSentForConnection = cleanName;
+    await openGatewayConnection('guest-connect', cleanName, { eventId }, `Joining ${event.label}…`);
+}
+
+async function openGatewayConnection(
+    connectionType: 'connect' | 'guest-connect',
+    signInCallsign: string,
+    extra: Record<string, string>,
+    connectingMessage: string
+): Promise<void> {
+    busy.value = true;
+    authenticated.value = false;
+    status.value = connectingMessage;
+    const identityAtStart = cloudTakIdentity;
+    const identityWasInitialized = cloudTakIdentityInitialized;
+    let cloudTakToken: string;
+    try {
+        cloudTakToken = await readCloudTAKToken();
+    } catch (error) {
+        busy.value = false;
+        status.value = error instanceof Error ? error.message : 'Sign in to CloudTAK before connecting Chatter.';
+        return;
+    }
+    if ((connectionType === 'connect' && !deviceAvailable.value && !nativeSessionId)
+        || (connectionType === 'connect' && identityWasInitialized && cloudTakIdentity !== identityAtStart)) {
+        busy.value = false;
+        return;
+    }
+    socket?.close();
+    const nextSocket: WebSocket;
+    try {
+        nextSocket = new WebSocket(gatewayUrl());
+        nextSocket.binaryType = 'arraybuffer';
+        socket = nextSocket;
     } catch {
         busy.value = false;
         status.value = 'Could not open the Chatter voice connection.';
         return;
     }
 
-    socket.addEventListener('open', () => {
-        const currentSocket = socket;
-        if (!currentSocket || currentSocket.readyState !== WebSocket.OPEN) {
+    nextSocket.addEventListener('open', () => {
+        if (socket !== nextSocket || nextSocket.readyState !== WebSocket.OPEN) {
             busy.value = false;
-            status.value = 'Chatter closed before checking the saved MeshRelay device.';
+            status.value = 'Chatter closed before the MeshRelay session started.';
             return;
         }
-        callsignSentForConnection = callsign.value.trim();
-        currentSocket.send(JSON.stringify({ type: 'connect', callsign: callsignSentForConnection }));
+        nextSocket.send(JSON.stringify({
+            type: connectionType,
+            callsign: signInCallsign,
+            cloudTakToken,
+            ...extra
+        }));
+        cloudTakToken = '';
+        nativeSessionId = undefined;
     }, { once: true });
-    socket.addEventListener('message', handleGatewayMessage);
-    socket.addEventListener('error', () => {
+    nextSocket.addEventListener('message', handleGatewayMessage);
+    nextSocket.addEventListener('error', () => {
+        if (socket !== nextSocket) return;
         if (!authenticated.value) {
             busy.value = false;
             status.value = 'Chatter sign-in transport is unavailable. Check the gateway and HTTPS proxy.';
         }
     });
-    socket.addEventListener('close', () => {
+    nextSocket.addEventListener('close', () => {
+        if (socket !== nextSocket) return;
         if (reconnectingForCallsignChange) {
             reconnectingForCallsignChange = false;
             setFloorInactive();
@@ -594,20 +996,22 @@ export function connectToMeshRelay(): void {
             pendingChannel.value = undefined;
             busy.value = false;
             window.setTimeout(() => {
-                if (deviceAvailable.value && !authenticated.value) connectToMeshRelay();
+                if (deviceAvailable.value && !authenticated.value) void connectToMeshRelay();
             }, 0);
             return;
         }
         busy.value = false;
         audioEngine?.close();
+        guestAudioEngine?.close();
         audioEngine = undefined;
+        guestAudioEngine = undefined;
         microphoneEnabled.value = false;
         microphones.value = [];
         setFloorInactive();
-        if (!authenticated.value && status.value === 'Checking the saved MeshRelay device…') {
+        if (!authenticated.value && connectionType === 'connect' && status.value === connectingMessage) {
             deviceAvailable.value = false;
-            void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
-            status.value = 'The saved MeshRelay device is no longer valid. Sign in through your organization again.';
+            void authenticatedGatewayFetch('/chatter/device/logout', { method: 'POST' }).catch(() => {});
+            status.value = 'The saved MeshRelay sign-in is no longer valid. Sign in again with an enabled option.';
         } else if (authenticated.value) {
             authenticated.value = false;
             channels.value = [];
@@ -615,16 +1019,35 @@ export function connectToMeshRelay(): void {
             selectedChannel.value = '';
             pendingChannel.value = undefined;
             activeCallsign.value = '';
+            guestMode.value = false;
             status.value = 'Chatter session closed. Connect again to restore voice.';
         }
     });
 }
 
+export async function connectToMeshRelay(): Promise<void> {
+    if ((!deviceAvailable.value && !nativeSessionId) || busy.value || authenticated.value) return;
+    if (callsign.value.trim().length > 64) {
+        status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
+        return;
+    }
+    guestMode.value = false;
+    callsignSentForConnection = callsign.value.trim();
+    await openGatewayConnection('connect', callsignSentForConnection, nativeSessionId ? { nativeSessionId } : {}, 'Checking your CloudTAK session and saved MeshRelay device…');
+}
+
 export function clearState(): void {
+    const signedOutFromGuest = guestMode.value;
+    const popup = enrollmentPopup;
+    finishEnrollmentWait();
+    popup?.close();
     reconnectingForCallsignChange = false;
+    configLoadGeneration += 1;
     channelToRestoreAfterCallsignChange = undefined;
     audioEngine?.close();
+    guestAudioEngine?.close();
     audioEngine = undefined;
+    guestAudioEngine = undefined;
     microphoneEnabled.value = false;
     microphones.value = [];
     selectedMicrophone.value = '';
@@ -633,16 +1056,26 @@ export function clearState(): void {
     selectedChannel.value = '';
     pendingChannel.value = undefined;
     activeCallsign.value = '';
+    agency.value = '';
+    username.value = '';
     authenticated.value = false;
     busy.value = false;
-    deviceAvailable.value = false;
+    if (!signedOutFromGuest) deviceAvailable.value = false;
+    guestMode.value = false;
+    nativeSessionId = undefined;
     setFloorInactive();
     socket?.close();
     socket = undefined;
-    status.value = 'Signed out of this browser device.';
+    if (signedOutFromGuest) {
+        status.value = deviceAvailable.value
+            ? 'Disconnected from the guest event. Your saved MeshRelay account is still available.'
+            : 'Disconnected from the guest event.';
+    } else {
+        status.value = 'Signed out of this browser device.';
+    }
     audioStatus.value = 'Enable the microphone to hear and transmit voice.';
     floorStatus.value = 'Hold the button to request the MeshRelay floor.';
-    void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
+    if (!signedOutFromGuest) void authenticatedGatewayFetch('/chatter/device/logout', { method: 'POST' }).catch(() => {});
 }
 
 function onVisibilityChange(): void {
@@ -655,6 +1088,7 @@ function onVisibilityChange(): void {
         }
     } else if (microphoneEnabled.value) {
         void audioEngine?.resume().catch(() => {});
+        void guestAudioEngine?.resume().catch(() => {});
     }
 }
 
@@ -692,7 +1126,9 @@ export function shutdownChatterSession(): void {
     finishEnrollmentWait();
     releasePtt();
     audioEngine?.close();
+    guestAudioEngine?.close();
     audioEngine = undefined;
+    guestAudioEngine = undefined;
     microphoneEnabled.value = false;
     socket?.close();
     socket = undefined;

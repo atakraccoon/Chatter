@@ -15,6 +15,7 @@ import {
     receivingAudio,
     releasePtt,
     syncCallsignFromCloudTAK,
+    syncCloudTAKIdentity,
     shutdownChatterSession,
     startPtt,
     togglePtt
@@ -62,6 +63,8 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
 
     private profileSubscription?: { unsubscribe: () => void };
 
+    private identitySubscription?: { unsubscribe: () => void };
+
     private stopDockWatch?: () => void;
 
     private controlStyle?: HTMLStyleElement;
@@ -102,6 +105,9 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         this.profileSubscription = this.api.profile.stream('tak_callsign').subscribe((value) => {
             syncCallsignFromCloudTAK(value);
         });
+        this.identitySubscription = this.api.profile.stream('username').subscribe((value) => {
+            syncCloudTAKIdentity(value);
+        });
         this.stopDockWatch = watch(pttDockPosition, () => {
             this.addPttControl();
         });
@@ -118,6 +124,8 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
     async disable(): Promise<void> {
         this.profileSubscription?.unsubscribe();
         this.profileSubscription = undefined;
+        this.identitySubscription?.unsubscribe();
+        this.identitySubscription = undefined;
         this.stopDockWatch?.();
         this.stopDockWatch = undefined;
         document.removeEventListener('pointerdown', this.onMapPttPointerDown, true);

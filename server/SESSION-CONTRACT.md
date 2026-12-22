@@ -1,34 +1,45 @@
-# Chatter MeshRelay sign-in and browser transport
+# Chatter sign-in and transport contract
 
-The plugin uses MeshRelay's existing OIDC-backed self-enrollment page to establish the user's MeshRelay identity. Authentik authenticates the person; MeshRelay resolves the verified OIDC `sub` to its directory-synced phone account and issues the one-time enrollment code. The code is not an Authentik token and is accepted only by MeshRelay's MRS1 protocol.
+## Shared identity and admin configuration
 
-## Sign-in flow
+The browser sends its CloudTAK bearer token to the same-origin gateway for `/chatter/config`, sign-in actions, and WebSocket connection setup. The gateway validates it with CloudTAK `/api/profile`, then uses the verified CloudTAK username as the browser-device binding. Admin settings are read and changed through `/chatter/admin/config`; every call revalidates the CloudTAK session and requires the profile's `system_admin` flag. The UI's visibility state is only presentation.
 
-1. Chatter opens the configured MeshRelay `/enroll` page in a popup. MeshRelay redirects the user to its configured OIDC provider. Chatter never asks for or receives the Authentik username or password.
-2. After MeshRelay matches the OIDC subject to a directory-synced account, the user requests the one-time phone code and presses **Continue to Chatter**. The MeshRelay handoff sends agency, username, and the short-lived code to a same-origin CloudTAK callback in the URL fragment.
-3. The callback removes the fragment from browser history and POSTs the code to the Chatter gateway. The gateway verifies the pinned MeshRelay identity and performs MRS1 authentication. MeshRelay consumes the one-time code and returns a new device key.
-4. The gateway encrypts the device key, agency, and username into a 30-day `HttpOnly`, `Secure`, `SameSite=Strict` cookie. No key is exposed to plugin JavaScript or local storage. Chatter then connects over same-origin WSS; the gateway reads the cookie and opens a regular MRS1 UDP session.
-5. MeshRelay enforces the account's active state, channel permissions, and floor rules. The gateway joins wire channel 0, sends heartbeats, returns the authorized agency channels, and accepts channel changes only from that list.
-6. The browser reads `tak_callsign` from CloudTAK Settings → Callsign & Device Preferences and sends it when connecting. If the user changes the profile callsign, Chatter closes and reconnects the MeshRelay voice session with the new value, then restores the previously selected channel. MeshRelay validates callsign ownership. If no CloudTAK callsign is available, the MeshRelay username is used.
-7. Sign-out clears the encrypted cookie. The user can connect with the saved device from the same browser for up to 30 days, until sign-out, cookie-key rotation, or MeshRelay revocation.
+Admin settings persist in `/data/chatter-config.json`: MeshRelay host, UDP port, fingerprint, enrollment URL, allowed methods, and guest event definitions. Guest event invitation URLs are bearer links and are never returned by public `/chatter/config`; users receive only event IDs and labels. The cookie encryption key persists in `/data/device-cookie-key`. Both files live on the Compose `chatter_gateway_data` volume.
 
-## Trust and deployment boundaries
+## Account sign-in paths
 
-- MeshRelay's self-enrollment page must be enabled and its OIDC provider must be working. MeshRelay must directory-sync or explicitly link each OIDC `sub` to the intended phone account. Account matching must use the verified subject, never email or display name.
-- MeshRelay v4.20 needs the small handoff patch in `meshrelay/` so its code page can send a user-consented one-time code to the configured CloudTAK HTTPS origin.
-- The gateway requires an exact allowed CloudTAK origin, a pinned MeshRelay server fingerprint, and an encryption key for the browser cookie.
-- The credential cookie is scoped to the CloudTAK browser origin. On shared machines, use **Sign out** before another CloudTAK user uses Chatter. CloudTAK account changes are not automatically bound to the MeshRelay cookie.
-- The callback passes the one-time code in a URL fragment, which browsers do not send in HTTP requests. The callback removes it from history before posting it to the gateway. The code expires and can be used once.
+### MeshRelay username and password
 
-## Browser transport and audio
+1. The user submits MeshRelay agency, username, and password over the CloudTAK HTTPS origin to `/chatter/device/login`.
+2. The gateway authenticates with the admin-configured, fingerprint-pinned MRS1 server. Request bodies and passwords are not logged or persisted.
+3. If MeshRelay returns a device key, the gateway discards the authenticated session and stores the device key in a 30-day encrypted, `HttpOnly`, `Secure`, `SameSite=Strict` cookie. If no device key is returned, the active session is held in gateway memory for a short handoff and the user must sign in again after disconnect.
+4. The browser opens `/chatter/ws` and sends the CloudTAK token, callsign, and one-time gateway session ID when needed. The gateway verifies the token and either consumes the short-lived session or authenticates the saved device cookie.
 
-Regular MeshRelay clients use MRS1 over UDP; browsers cannot open raw UDP sockets. The gateway maintains that authenticated session and proxies it over WSS. It checks the browser `Origin`, limits the handoff request, and never logs credential bodies.
+### Authentik through MeshRelay OIDC
 
-Microphone permission is requested after a click. The browser uses the existing AudioWorklet capture and playback path. Chatter releases PTT on tab hide or focus loss. Background and lock-screen capture remain subject to browser and operating-system policies; web audio cannot guarantee persistent background PTT.
+1. Chatter asks the gateway to create a 10-minute enrollment attempt bound to the verified CloudTAK user, then opens MeshRelay `/enroll` in a popup.
+2. MeshRelay redirects to its configured OIDC provider, matches the verified OIDC subject to its directory-synced account, and issues the one-time code. Chatter never collects Authentik credentials or treats an Authentik token as MeshRelay authorization.
+3. The MeshRelay handoff places the single-use code in a URL fragment for the Chatter callback. The callback removes the fragment from browser history and sends the code over the attempt-specific `BroadcastChannel` to the original tab.
+4. The gateway verifies the CloudTAK user and attempt cookie, performs MRS1 authentication against the pinned MeshRelay fingerprint, and stores the returned device key in the same per-user encrypted cookie format.
 
-## Failure behavior
+## Guest event path
 
-- Enrollment refusal is shown by MeshRelay (SSO unavailable, self-enrollment disabled, account unlinked, disabled, guest, or agency policy).
-- A rejected/expired one-time code is reported by the gateway; request a new code from MeshRelay.
-- A revoked device key or changed MeshRelay account identity clears the saved cookie and requires another organization sign-in.
-- A temporary network failure closes the voice session; connect again with the saved device.
+1. The user selects an admin-configured event ID and enters a display name. No MeshRelay account password is required.
+2. The gateway validates the CloudTAK session, resolves the event ID from its private config, and connects to `wss://<event-host>/ws/guest` with the event token.
+3. The gateway proxies MeshRelay guest channel, floor, and Opus audio messages over the existing CloudTAK-origin WebSocket. It accepts only PTT and channel commands for that upstream session.
+4. MeshRelay remains authoritative for the event's expiry, channel access, guest naming, and floor rules. Guest event links are bearer credentials and must be stored and backed up as secrets.
+
+## Shared voice behavior
+
+Regular account sessions use MRS1 over UDP; browsers cannot open raw UDP sockets. The gateway joins the requested channel, sends heartbeats, returns authorized agency channels, and applies only listed channel switches. The plugin reads `tak_callsign` from CloudTAK Settings and uses it for regular MeshRelay accounts. Guest sessions use the entered guest name.
+
+Microphone access begins only after a user action. Regular MRS1 sessions use the existing PCM/Opus audio path. Guest sessions use MeshRelay's 16 kHz Opus WebCodecs wire format. Chatter releases PTT on tab hide or focus loss. Browser and operating-system rules can suspend hidden-page audio; reliable lock-screen PTT needs a native/platform integration.
+
+## Failure handling and trust boundaries
+
+- Password and guest methods are disabled unless the CloudTAK admin enables them and required config is valid.
+- Saved account cookies include the configured MeshRelay host, port, and server fingerprint. Changing any of these values invalidates the device binding and requires another sign-in.
+- A revoked device, changed server, or expired session requires an account sign-in again.
+- Guest event refusals or expiry messages come from MeshRelay and are shown in Chatter.
+- A temporary network failure closes the session. PTT is released and microphone capture is stopped on disconnect.
+- The gateway checks the request origin on state-changing HTTP routes and browser WebSocket upgrades. It does not log request bodies, bearer tokens, passwords, enrollment codes, device keys, or guest tokens.

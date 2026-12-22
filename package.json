@@ -6,6 +6,9 @@
   "scripts": {
     "check": "vue-tsc --noEmit"
   },
+  "dependencies": {
+    "@capacitor/preferences": "^9.0.2"
+  },
   "devDependencies": {
     "@tak-ps/cloudtak": "file:../CloudTAK/app",
     "typescript": "^6.0.0",

@@ -1,48 +1,51 @@
 # CloudTAK Chatter
 
-Chatter is a CloudTAK plugin plus a small gateway for MeshRelay push-to-talk. The plugin is built from the repository root and discovers `index.ts` as required by CloudTAK. The gateway maintains MeshRelay's regular MRS1 session over UDP while the browser connects through same-origin WSS.
+Chatter is a CloudTAK plugin plus a small gateway for MeshRelay voice. CloudTAK compiles the plugin at build time. The gateway runs next to CloudTAK and can connect to a MeshRelay server on another machine.
 
-## Sign-in design
+## Sign-in options
 
-Users sign in on MeshRelay's OIDC-backed self-enrollment page. MeshRelay maps the verified Authentik subject to the directory-synced MeshRelay account and issues a one-time enrollment code. Chatter exchanges that code with MeshRelay, receives a device key, and saves the key in an encrypted, 30-day `HttpOnly` cookie. Chatter does not collect Authentik credentials or use an Authentik token as a MeshRelay voice credential.
+The CloudTAK system administrator configures Chatter inside its panel. Operators see only the options enabled there:
 
-The MeshRelay v4.20 handoff patch is in [`meshrelay/`](meshrelay/README.md). MeshRelay's normal account and channel permissions remain in force. The gateway needs its MeshRelay host, pinned server fingerprint, exact CloudTAK origin, enrollment URL, and a random cookie encryption key.
+| Operator option | What happens |
+| --- | --- |
+| MeshRelay agency, username, and password | Gateway verifies the MeshRelay account over MRS1 and discards the password after login. |
+| Authentik organization sign-in | Browser opens MeshRelay's `/enroll` flow; Authentik credentials stay on the identity provider page. A one-time code links the MeshRelay device to the CloudTAK account. |
+| Guest event | Operator chooses an admin-configured guest event and enters a display name. MeshRelay controls the event's available channels and guest rules. |
 
-## MVP behavior
+Account device credentials are saved in encrypted per-CloudTAK-user browser cookies. The gateway stores administrator settings and its cookie-encryption key in a persistent Docker volume. Guest invitation URLs are bearer links and stay in that gateway volume; the public Chatter config returns only event IDs and labels.
 
-- Organization sign-in and one-time MeshRelay device enrollment.
-- Persistent device sign-in on that browser, with an explicit sign-out control.
-- CloudTAK profile callsign sync to MeshRelay, including live updates after a callsign change.
-- Authorized agency channel list and channel switching.
-- Microphone selection, audio playback, and hold-to-talk floor requests.
-- Gateway-to-MeshRelay audio relay and browser-to-gateway WSS.
+## Admin setup at a glance
 
-The Chatter side panel is arranged as a single-column phone layout at narrow widths. When it is closed, a compact square PTT map control sits below CloudTAK's zoom controls on the left or below the menu button on the right. The position is selected in the Chatter panel and saved in the browser. The control disappears while the Chatter panel is open. It shares the same session as the panel, so microphone, floor state, and sign-in remain in sync. The edge control shows a red PTT circle on a white square and turns green while pressed; it starts transmitting on press and releases on pointer-up.
+1. Include the Chatter repository in CloudTAK's build-time `WEB_PLUGINS` list and rebuild the API image.
+2. Start the gateway from `gateway/compose.yaml` and proxy `/chatter/*` to its loopback port.
+3. Sign in to CloudTAK as a system administrator and open **Chatter → Administrator → Chatter sign-in setup**.
+4. Set the MeshRelay host, UDP port, and pinned server fingerprint. Add the `/enroll` URL for Authentik sign-in and MeshRelay guest invite URLs for any guest events. Enable the intended methods and save.
+5. Test each enabled path with a dev account and a test guest event.
 
-Chatter reads the user's `tak_callsign` profile from CloudTAK Settings → Callsign & Device Preferences. There is no separate Chatter callsign field. Changing the callsign there reconnects the MeshRelay voice session with the new callsign and restores the previously selected channel.
+See [`gateway/README.md`](gateway/README.md) for routing, storage, and network requirements. See [`VM-DEPLOY.md`](VM-DEPLOY.md) for the VM workflow and [`BUILD.md`](BUILD.md) for private GitHub build access.
 
-The browser asks for microphone permission after the user clicks **Enable microphone**. It releases PTT on tab hide or focus loss. Browser and operating-system policies can suspend background audio, so dependable lock-screen PTT is not guaranteed in a web app.
+## Current voice behavior
 
-## Files
+- Authenticated MeshRelay accounts see their agency channels and can switch channels.
+- CloudTAK callsign sync, microphone selection, receive playback, and hold or tap-to-toggle PTT share the same voice session.
+- Guest event audio uses MeshRelay's web guest Opus protocol through the gateway proxy.
+- The floating PTT can be assigned to any screen corner and supports a configurable keyboard key on a computer.
+- Browsers may pause audio or microphone capture when a tab is hidden. Reliable phone lock-screen PTT and hardware volume-button control are not promised by the web app.
 
-- `index.ts`: CloudTAK plugin entry, menu, route, and map-control lifecycle.
-- `lib/VoicePanel.vue`: organization sign-in, profile callsign, channel, microphone, PTT, and edge-position controls.
-- `lib/ptt-audio.ts` and `public/chatter/ptt-audio-worklet.js`: capture, resampling, playback, and optional Opus decoding.
-- `gateway/`: MRS1 gateway and encrypted browser device cookie.
-- `meshrelay/`: MeshRelay v4.20 handoff patch and its static enrollment script.
-- `server/SESSION-CONTRACT.md`: sign-in and voice session contract.
-- `VM-DEPLOY.md`: VM setup and update steps.
-- `BUILD.md`: CloudTAK plugin build and private GitHub access guidance.
+## Main files
 
-## Build and deploy
-
-Follow [`BUILD.md`](BUILD.md) for the CloudTAK plugin build, [`gateway/README.md`](gateway/README.md) for gateway config and routes, and [`VM-DEPLOY.md`](VM-DEPLOY.md) for the current VM commands. Pin a production build to a release tag or commit.
+- `index.ts`: CloudTAK menu, route, PTT map control, and keyboard shortcut.
+- `lib/VoicePanel.vue`: account, guest, administrator, channel, microphone, and PTT interface.
+- `lib/chatter-session.ts`: shared sign-in, channel, floor, and gateway session state.
+- `lib/ptt-audio.ts` and `lib/guest-audio.ts`: regular MRS1 PCM/Opus and guest Opus audio clients.
+- `public/chatter/ptt-audio-worklet.js`: microphone capture and playback worklet.
+- `gateway/`: account verification, admin settings, encrypted device cookies, MRS1, and guest WebSocket proxy.
+- `meshrelay/`: v4.20 OIDC self-enrollment handoff patch.
 
 ## References
 
 - [MeshRelayServer v4.20 self-enrollment](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/SELF_ENROLL.md)
-- [MeshRelayServer v4.20 secure client protocol](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/SECURE_PROTOCOL.md)
-- [MeshRelayServer v4.20 stored credentials](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/CREDENTIALS.md)
 - [MeshRelayServer v4.20 directory sync](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/DIRECTORY_SYNC.md)
+- [MeshRelayServer v4.20 guest events](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/WEB_GUESTS.md)
 - [CloudTAK plugin documentation](https://docs.cloudtak.io/plugin/)
 - [CloudTAK deployment documentation](https://docs.cloudtak.io/deploy/)

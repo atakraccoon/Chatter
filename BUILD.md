@@ -58,6 +58,25 @@ If the build reports `Permission denied (publickey)` or an authentication error,
 
 When infraTAK invokes the build, the same requirement applies to the process that performs the clone: the host user's successful GitHub access is not enough unless the infraTAK build runner receives the deploy key. Check the InfraTAK build log for the private repository fetch before relying on the deployed image.
 
-## 4. Build assets and current behavior
+## 4. Start the gateway and proxy it through CloudTAK
 
-CloudTAK includes `public/chatter/ptt-audio-worklet.js` in the built web assets; the browser loads it from `/chatter/ptt-audio-worklet.js`. Deploy the separate gateway in `gateway/` and proxy its `/chatter/*` routes from the CloudTAK HTTPS origin. MeshRelay v4.20 also needs the OIDC self-enrollment handoff in [`meshrelay/README.md`](meshrelay/README.md). Chatter receives a one-time MeshRelay enrollment code, exchanges it through MRS1, and saves the resulting device key in an encrypted browser cookie; it never collects the Authentik password. The plugin reads the callsign from CloudTAK Settings → Callsign & Device Preferences and applies profile changes to the MeshRelay session. It shows authorized channels, requests microphone permission after a user action, and uses MeshRelay floor control for PTT. Hidden-tab and lock-screen audio are subject to browser and operating-system limits; see [gateway/README.md](gateway/README.md) and [VM-DEPLOY.md](VM-DEPLOY.md).
+The CloudTAK API image contains the web plugin. The gateway is a separate container built from the same Chatter release; build and restart it after changing files under `gateway/`, `gateway/enroll-complete.js`, `gateway/mrs1.mjs`, or the shared audio worklet:
+
+```sh
+cd /path/to/Chatter/gateway
+sudo docker compose --project-name chatter-gateway up -d --build --force-recreate
+sudo docker compose --project-name chatter-gateway ps
+curl --fail http://127.0.0.1:8781/healthz
+```
+
+Keep the `chatter_gateway_data` volume. It stores administrator settings, guest invite links, and the key used to encrypt per-user MeshRelay browser cookies. Point the CloudTAK HTTPS proxy at `127.0.0.1:8781` for `/chatter/*`, including `/chatter/ws`; do not expose the gateway port publicly. Set `CHATTER_ALLOWED_ORIGIN` in `gateway/.env` to the exact CloudTAK HTTPS origin. See [gateway/README.md](gateway/README.md) and [VM-DEPLOY.md](VM-DEPLOY.md).
+
+After both parts are running, sign in as a CloudTAK system administrator, open **Chatter → Administrator → Chatter sign-in setup**, add the MeshRelay host, port, and pinned fingerprint, then enable the desired user sign-in methods. The Authentik option needs MeshRelay's patched v4.20 enrollment handoff in [`meshrelay/README.md`](meshrelay/README.md). Guest events need their HTTPS invite links entered in this Chatter panel. The gateway checks admin access against CloudTAK `/api/profile`; the browser's admin view is only a convenience.
+
+## 5. Current behavior and build boundaries
+
+The user choices are MeshRelay agency/username/password, Authentik-backed MeshRelay self-enrollment, and an admin-configured MeshRelay guest event. The Authentik flow does not collect a password in Chatter. Password and one-time enrollment requests go through the same-origin gateway; the gateway does not log those request bodies or persist passwords. Saved device keys are encrypted in an `HttpOnly`, `Secure`, `SameSite=Strict` per-user cookie and bound to the CloudTAK username plus the configured MeshRelay host, port, and server fingerprint.
+
+The plugin reads the callsign from CloudTAK Settings → Callsign & Device Preferences, shows the channels MeshRelay authorizes, and uses its floor-control protocol for PTT. The guest path uses MeshRelay's `/ws/guest` WebSocket and Opus wire format. Browser audio can be paused in the background; phone lock-screen PTT and physical volume-button support are not guaranteed by this web build.
+
+Changing the plugin frontend requires rebuilding the CloudTAK API image. Changing gateway code requires rebuilding the gateway container. Both images must use the same Chatter release. The standard `WEB_PLUGINS` setting only handles the CloudTAK plugin image; a future one-button Tak Portal Marketplace install needs an accompanying gateway deployment/upgrade hook and persistent volume management. Do not advertise it as a one-click complete install until that marketplace integration exists.

@@ -3,11 +3,13 @@ FROM node:24-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY package.json ./
+COPY gateway/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 
-COPY mrs1.mjs server.mjs enroll-complete.js ./
+COPY gateway/mrs1.mjs gateway/server.mjs gateway/enroll-complete.js ./
+COPY public/chatter/ptt-audio-worklet.js ./
 
+RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 8080
 CMD ["node", "server.mjs"]
