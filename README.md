@@ -17,6 +17,8 @@ The MeshRelay v4.20 handoff patch is in [`meshrelay/`](meshrelay/README.md). Mes
 - Microphone selection, audio playback, and hold-to-talk floor requests.
 - Gateway-to-MeshRelay audio relay and browser-to-gateway WSS.
 
+The Chatter side panel is arranged as a single-column phone layout at narrow widths. A small draggable **Chatter PTT** pane stays on the CloudTAK map when the side panel closes. It shares the same session as the side panel, so microphone, floor state, and sign-in remain in sync. The floating control can open the panel for sign-in, channel selection, callsign, and microphone settings.
+
 The browser asks for microphone permission after the user clicks **Enable microphone**. It releases PTT on tab hide or focus loss. Browser and operating-system policies can suspend background audio, so dependable lock-screen PTT is not guaranteed in a web app.
 
 ## Files
