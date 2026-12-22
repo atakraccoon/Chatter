@@ -188,7 +188,7 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
                 position: fixed;
                 z-index: 6;
                 top: calc(76px + var(--status-bar-height, 0px));
-                right: calc(8px + var(--map-side-offset, 0px) + env(safe-area-inset-right, 0px));
+                right: calc(16px + var(--map-side-offset, 0px) + env(safe-area-inset-right, 0px));
                 left: auto;
                 width: ${PTT_CONTROL_SIZE}px;
                 height: ${PTT_CONTROL_SIZE}px;
@@ -215,7 +215,7 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
                 position: fixed;
                 z-index: 6;
                 bottom: calc(var(--map-gps-panel-size, 84px) + var(--map-gps-chip-size, 0px) + 16px + var(--map-bottom-inset, 0px) + env(safe-area-inset-bottom, 0px));
-                right: calc(8px + var(--map-side-offset, 0px) + env(safe-area-inset-right, 0px));
+                right: calc(16px + var(--map-side-offset, 0px) + env(safe-area-inset-right, 0px));
                 width: ${PTT_CONTROL_SIZE}px;
                 height: ${PTT_CONTROL_SIZE}px;
                 background: var(--cloudtak-panel-bg, #fff);
