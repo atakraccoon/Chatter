@@ -9,6 +9,7 @@ import {
     floorRequesting,
     initializeChatterSession,
     pttDockPosition,
+    pttKeyCode,
     pttMode,
     pttHeld,
     receivingAudio,
@@ -69,6 +70,8 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
 
     private ignoreMapPttClick = false;
 
+    private keyboardPttCode?: string;
+
     constructor(api: PluginAPI) {
         this.api = api;
     }
@@ -107,6 +110,9 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         document.addEventListener('pointerdown', this.onMapPttPointerDown, true);
         document.addEventListener('pointerup', this.onMapPttPointerUp, true);
         document.addEventListener('pointercancel', this.onMapPttPointerCancel, true);
+        document.addEventListener('keydown', this.onKeyboardKeyDown, true);
+        document.addEventListener('keyup', this.onKeyboardKeyUp, true);
+        window.addEventListener('blur', this.onKeyboardBlur);
     }
 
     async disable(): Promise<void> {
@@ -117,6 +123,10 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         document.removeEventListener('pointerdown', this.onMapPttPointerDown, true);
         document.removeEventListener('pointerup', this.onMapPttPointerUp, true);
         document.removeEventListener('pointercancel', this.onMapPttPointerCancel, true);
+        document.removeEventListener('keydown', this.onKeyboardKeyDown, true);
+        document.removeEventListener('keyup', this.onKeyboardKeyUp, true);
+        window.removeEventListener('blur', this.onKeyboardBlur);
+        this.releaseKeyboardPtt();
         this.controlStyle?.remove();
         this.controlStyle = undefined;
         this.api.controls.remove(PTT_CONTROL_KEY);
@@ -178,7 +188,7 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
                 position: fixed;
                 z-index: 6;
                 top: calc(76px + var(--status-bar-height, 0px));
-                right: calc(8px + env(safe-area-inset-right, 0px));
+                right: calc(8px + var(--map-side-offset, 0px) + env(safe-area-inset-right, 0px));
                 left: auto;
                 width: ${PTT_CONTROL_SIZE}px;
                 height: ${PTT_CONTROL_SIZE}px;
@@ -205,7 +215,7 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
                 position: fixed;
                 z-index: 6;
                 bottom: calc(var(--map-gps-panel-size, 84px) + var(--map-gps-chip-size, 0px) + 16px + var(--map-bottom-inset, 0px) + env(safe-area-inset-bottom, 0px));
-                right: calc(8px + env(safe-area-inset-right, 0px));
+                right: calc(8px + var(--map-side-offset, 0px) + env(safe-area-inset-right, 0px));
                 width: ${PTT_CONTROL_SIZE}px;
                 height: ${PTT_CONTROL_SIZE}px;
                 background: var(--cloudtak-panel-bg, #fff);
@@ -260,6 +270,12 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
                 letter-spacing: -0.03em;
                 line-height: 1;
             }
+            @media (max-width: 767.98px), (pointer: coarse) and (hover: none) {
+                .cloudtak-left-controls .cloudtak-ctrl-group[data-group='${PTT_GROUPS['top-right']}'],
+                .cloudtak-left-controls .cloudtak-ctrl-group[data-group='${PTT_GROUPS['bottom-right']}'] {
+                    right: calc(8px + env(safe-area-inset-right, 0px));
+                }
+            }
         `;
         document.head.appendChild(this.controlStyle);
     }
@@ -294,4 +310,40 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         this.mapPttPointerId = undefined;
         releasePtt();
     };
+
+    private readonly onKeyboardKeyDown = (event: KeyboardEvent): void => {
+        if (event.code !== pttKeyCode.value || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.target instanceof Element) {
+            if (event.target.closest('[data-chatter-ptt-key-capture]')) return;
+            if (event.target.closest('input, textarea, select, summary, [contenteditable="true"]')) return;
+            const pttControl = event.target.closest(`.ptt-button, [data-control='${PTT_CONTROL_KEY}']`);
+            if (event.target.closest('button, a, [role="button"]') && !pttControl) return;
+        }
+        if (!canPushToTalk.value) return;
+        event.preventDefault();
+        if (pttMode.value === 'toggle') {
+            togglePtt();
+            return;
+        }
+        if (this.keyboardPttCode || pttHeld.value || floorRequesting.value || floorGranted.value) return;
+        this.keyboardPttCode = event.code;
+        void startPtt();
+    };
+
+    private readonly onKeyboardKeyUp = (event: KeyboardEvent): void => {
+        if (event.code !== this.keyboardPttCode) return;
+        this.keyboardPttCode = undefined;
+        event.preventDefault();
+        releasePtt();
+    };
+
+    private readonly onKeyboardBlur = (): void => {
+        this.releaseKeyboardPtt();
+    };
+
+    private releaseKeyboardPtt(): void {
+        if (!this.keyboardPttCode) return;
+        this.keyboardPttCode = undefined;
+        releasePtt();
+    }
 }

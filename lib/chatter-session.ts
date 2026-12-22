@@ -28,6 +28,7 @@ export type PttMode = 'hold' | 'toggle';
 const PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-position';
 const LEGACY_PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-side';
 const PTT_MODE_STORAGE_KEY = 'cloudtak-chatter-ptt-mode';
+const PTT_KEY_CODE_STORAGE_KEY = 'cloudtak-chatter-ptt-key-code';
 
 function isPttDockPosition(value: string | null): value is PttDockPosition {
     return value === 'top-left' || value === 'top-right' || value === 'bottom-left' || value === 'bottom-right';
@@ -51,12 +52,21 @@ function initialPttMode(): PttMode {
     }
 }
 
+function initialPttKeyCode(): string {
+    try {
+        return window.localStorage.getItem(PTT_KEY_CODE_STORAGE_KEY) || 'Space';
+    } catch {
+        return 'Space';
+    }
+}
+
 export const agency = ref('');
 export const username = ref('');
 export const callsign = ref('');
 export const activeCallsign = ref('');
 export const pttDockPosition = ref<PttDockPosition>(initialPttDockPosition());
 export const pttMode = ref<PttMode>(initialPttMode());
+export const pttKeyCode = ref(initialPttKeyCode());
 export const busy = ref(false);
 export const configLoaded = ref(false);
 export const deviceAvailable = ref(false);
@@ -116,6 +126,19 @@ export function setPttMode(mode: PttMode): void {
         window.localStorage.setItem(PTT_MODE_STORAGE_KEY, mode);
     } catch {
         status.value = 'The PTT mode could not be saved in this browser.';
+    }
+}
+
+export function setPttKeyCode(code: string): void {
+    if (!code) return;
+    if (pttKeyCode.value !== code && (pttHeld.value || floorRequesting.value || floorGranted.value)) {
+        releasePtt();
+    }
+    pttKeyCode.value = code;
+    try {
+        window.localStorage.setItem(PTT_KEY_CODE_STORAGE_KEY, code);
+    } catch {
+        status.value = 'The PTT keyboard key could not be saved in this browser.';
     }
 }
 
