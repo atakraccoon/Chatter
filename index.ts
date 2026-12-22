@@ -19,7 +19,9 @@ import {
 const MENU_KEY = 'cloudtak-chatter';
 const ROUTE_NAME = 'home-menu-plugin-cloudtak-chatter';
 const PTT_CONTROL_KEY = 'cloudtak-chatter-ptt';
+const PTT_LEFT_GROUP = 'cloudtak-chatter-ptt-left';
 const PTT_RIGHT_GROUP = 'cloudtak-chatter-ptt-right';
+const PTT_CONTROL_SIZE = 60;
 
 const VoiceIcon: Component = {
     render: () => h('span', {
@@ -34,15 +36,7 @@ const PttControlIcon = defineComponent({
     props: {
         color: {
             type: String,
-            default: '#d63939'
-        },
-        size: {
-            type: Number,
-            default: 24
-        },
-        stroke: {
-            type: [String, Number],
-            default: 2
+            default: 'var(--tblr-primary, #206bc4)'
         }
     },
     setup(props) {
@@ -61,7 +55,11 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
 
     private stopDockWatch?: () => void;
 
+    private stopRouteWatch?: () => void;
+
     private controlStyle?: HTMLStyleElement;
+
+    private rightControlFrame?: number;
 
     private mapPttPointerId?: number;
 
@@ -97,9 +95,18 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         this.profileSubscription = this.api.profile.stream('tak_callsign').subscribe((value) => {
             syncCallsignFromCloudTAK(value);
         });
-        this.stopDockWatch = watch(pttDockSide, () => this.addPttControl());
+        this.stopDockWatch = watch(pttDockSide, () => {
+            this.addPttControl();
+            this.scheduleRightControlPosition();
+        });
+        this.stopRouteWatch = watch(() => this.api.router.currentRoute.value.name, () => {
+            this.scheduleRightControlPosition();
+        });
         this.addPttControl();
         this.addRightControlStyle();
+        window.addEventListener('resize', this.onViewportResize);
+        window.addEventListener('orientationchange', this.onViewportResize);
+        this.scheduleRightControlPosition();
         document.addEventListener('pointerdown', this.onMapPttPointerDown, true);
         document.addEventListener('pointerup', this.onMapPttPointerUp, true);
         document.addEventListener('pointercancel', this.onMapPttPointerCancel, true);
@@ -110,6 +117,14 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         this.profileSubscription = undefined;
         this.stopDockWatch?.();
         this.stopDockWatch = undefined;
+        this.stopRouteWatch?.();
+        this.stopRouteWatch = undefined;
+        window.removeEventListener('resize', this.onViewportResize);
+        window.removeEventListener('orientationchange', this.onViewportResize);
+        if (this.rightControlFrame !== undefined) {
+            window.cancelAnimationFrame(this.rightControlFrame);
+            this.rightControlFrame = undefined;
+        }
         document.removeEventListener('pointerdown', this.onMapPttPointerDown, true);
         document.removeEventListener('pointerup', this.onMapPttPointerUp, true);
         document.removeEventListener('pointercancel', this.onMapPttPointerCancel, true);
@@ -125,11 +140,19 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         const side = pttDockSide.value;
         this.api.controls.add({
             key: PTT_CONTROL_KEY,
-            group: side === 'left' ? 'map' : PTT_RIGHT_GROUP,
-            order: side === 'left' ? 550 : 0,
+            group: side === 'left' ? PTT_LEFT_GROUP : PTT_RIGHT_GROUP,
+            order: 550,
             icon: PttControlIcon,
-            title: () => pttHeld.value ? 'Release push to talk' : 'Push to talk',
-            color: () => pttHeld.value ? '#2fb344' : '#d63939',
+            title: () => {
+                if (floorGranted.value) return 'Transmitting';
+                if (floorRequesting.value) return 'Requesting the floor';
+                return 'Push to talk';
+            },
+            color: () => {
+                if (floorGranted.value) return 'var(--tblr-danger, #d63939)';
+                if (floorRequesting.value) return 'var(--tblr-warning, #f59f00)';
+                return 'var(--tblr-primary, #206bc4)';
+            },
             visible: () => this.api.router.currentRoute.value.name !== ROUTE_NAME,
             onClick: () => {
                 if (this.ignoreMapPttClick) {
@@ -146,46 +169,98 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         });
     }
 
+    private readonly onViewportResize = (): void => {
+        this.scheduleRightControlPosition();
+    };
+
+    private scheduleRightControlPosition(): void {
+        if (this.rightControlFrame !== undefined) {
+            window.cancelAnimationFrame(this.rightControlFrame);
+        }
+        this.rightControlFrame = window.requestAnimationFrame(() => {
+            this.rightControlFrame = undefined;
+            this.positionRightControl();
+        });
+    }
+
+    private positionRightControl(): void {
+        const group = document.querySelector<HTMLElement>(
+            `.cloudtak-left-controls .cloudtak-ctrl-group[data-group='${PTT_RIGHT_GROUP}']`
+        );
+        const drawTools = document.querySelector<HTMLElement>(
+            '.cloudtak-top-bar [title="Geometry Editing"]'
+        );
+        const topBar = drawTools?.closest<HTMLElement>('.cloudtak-top-bar');
+        if (!group || !drawTools || !topBar) return;
+
+        const drawBounds = drawTools.getBoundingClientRect();
+        const topBarBounds = topBar.getBoundingClientRect();
+        const left = drawBounds.left + drawBounds.width / 2 - PTT_CONTROL_SIZE / 2;
+        group.style.left = `${Math.round(left)}px`;
+        group.style.right = 'auto';
+        group.style.top = `${Math.round(topBarBounds.bottom + 8)}px`;
+    }
+
     private addRightControlStyle(): void {
         if (this.controlStyle) return;
         this.controlStyle = document.createElement('style');
         this.controlStyle.dataset.chatterPttDock = 'right';
         this.controlStyle.textContent = `
             .cloudtak-left-controls .cloudtak-ctrl-group[data-group='${PTT_RIGHT_GROUP}'] {
+                box-sizing: border-box;
                 position: fixed;
-                z-index: 4;
+                z-index: 6;
                 top: calc(68px + var(--status-bar-height, 0px));
-                right: calc(8px + env(safe-area-inset-right, 0px));
+                right: calc(8px + env(safe-area-inset-right, 0px) + 68px);
                 left: auto;
-                width: 40px;
-                background: #fff;
-                border: 1px solid #dce1e7;
+                width: ${PTT_CONTROL_SIZE}px;
+                height: ${PTT_CONTROL_SIZE}px;
+                background: var(--cloudtak-panel-bg, #fff);
+                border: 1px solid var(--tblr-border-color, #dce1e7);
                 border-radius: 0.5rem;
                 box-shadow: 0 2px 8px rgba(24, 36, 51, 0.16);
             }
-            .cloudtak-left-controls .cloudtak-ctrl-btn[data-control='${PTT_CONTROL_KEY}'] {
-                background: #fff;
+            .cloudtak-left-controls .cloudtak-ctrl-group[data-group='${PTT_LEFT_GROUP}'] {
+                box-sizing: border-box;
+                z-index: 5;
+                width: ${PTT_CONTROL_SIZE}px;
+                height: ${PTT_CONTROL_SIZE}px;
+                background: var(--cloudtak-panel-bg, #fff);
+                border: 1px solid var(--tblr-border-color, #dce1e7);
+                border-radius: 0.5rem;
+                box-shadow: 0 2px 8px rgba(24, 36, 51, 0.16);
+            }
+            .cloudtak-left-controls .cloudtak-ctrl-group[data-group='${PTT_LEFT_GROUP}'] .cloudtak-ctrl-btn,
+            .cloudtak-left-controls .cloudtak-ctrl-group[data-group='${PTT_RIGHT_GROUP}'] .cloudtak-ctrl-btn {
+                box-sizing: border-box;
+                display: grid;
+                place-items: center;
+                width: ${PTT_CONTROL_SIZE}px;
+                min-width: ${PTT_CONTROL_SIZE}px;
+                height: ${PTT_CONTROL_SIZE}px;
+                min-height: ${PTT_CONTROL_SIZE}px;
+                padding: 0;
+                border: 0;
+                background: transparent;
                 touch-action: none;
                 user-select: none;
                 -webkit-user-select: none;
             }
+            .cloudtak-left-controls .cloudtak-ctrl-btn[data-control='${PTT_CONTROL_KEY}'] {
+                background: transparent;
+            }
             .cloudtak-left-controls .cloudtak-ctrl-btn[data-control='${PTT_CONTROL_KEY}']:hover,
             .cloudtak-left-controls .cloudtak-ctrl-btn[data-control='${PTT_CONTROL_KEY}']:focus-visible {
-                background: #fff;
-            }
-            @media (max-width: 767.98px) {
-                .cloudtak-left-controls--nav .cloudtak-ctrl-group[data-group='${PTT_RIGHT_GROUP}'] {
-                    top: calc(126px + var(--status-bar-height, 0px));
-                }
+                background: transparent;
             }
             .cloudtak-chatter-edge-icon {
                 display: grid;
                 place-items: center;
-                width: 28px;
-                height: 28px;
+                width: 42px;
+                height: 42px;
                 border-radius: 50%;
                 color: #fff;
-                font-size: 9px;
+                font-size: 11px;
                 font-weight: 800;
                 letter-spacing: -0.03em;
                 line-height: 1;

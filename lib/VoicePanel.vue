@@ -1,5 +1,5 @@
 <script setup lang='ts'>
-import { computed, onMounted } from 'vue';
+import { computed, onBeforeUnmount, onMounted } from 'vue';
 import {
     activeCallsign,
     agency,
@@ -40,13 +40,23 @@ import {
 
 const joinedChannelName = computed(() => channels.value.find((channel) => channel.id === currentChannel.value)?.name || 'Waiting for channel');
 const pttLabel = computed(() => floorGranted.value ? 'Transmitting' : floorRequesting.value ? 'Requesting floor' : 'Hold to talk');
+let chatterMenuPanel: HTMLElement | null = null;
 
 function changePttDockSide(event: Event): void {
     if (!(event.target instanceof HTMLSelectElement)) return;
     setPttDockSide(event.target.value === 'right' ? 'right' : 'left');
 }
 
-onMounted(initializeChatterSession);
+onMounted(() => {
+    initializeChatterSession();
+    chatterMenuPanel = document.querySelector<HTMLElement>('.cloudtak-main-menu');
+    chatterMenuPanel?.classList.add('cloudtak-main-menu--chatter');
+});
+
+onBeforeUnmount(() => {
+    chatterMenuPanel?.classList.remove('cloudtak-main-menu--chatter');
+    chatterMenuPanel = null;
+});
 </script>
 
 <template>
@@ -390,7 +400,7 @@ onMounted(initializeChatterSession);
                         Left, below the zoom controls
                     </option>
                     <option value='right'>
-                        Right, below the menu button
+                        Right, below the pencil-plus button
                     </option>
                 </select>
             </div>
@@ -401,8 +411,9 @@ onMounted(initializeChatterSession);
 <style scoped>
 .chatter-panel {
     box-sizing: border-box;
-    display: grid;
-    align-content: start;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
     gap: 0.75rem;
     width: 100%;
     height: 100%;
@@ -415,6 +426,10 @@ onMounted(initializeChatterSession);
     -webkit-overflow-scrolling: touch;
     padding: 0.875rem;
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.chatter-panel > * {
+    flex: 0 0 auto;
 }
 
 .chatter-heading {
@@ -733,6 +748,7 @@ onMounted(initializeChatterSession);
 
 .chatter-details-card {
     padding: 0 1rem;
+    overflow: visible;
 }
 
 .chatter-details-card summary {
@@ -874,6 +890,19 @@ onMounted(initializeChatterSession);
 
     .ptt-state-badge {
         max-width: 100%;
+    }
+}
+</style>
+
+<style>
+@media (max-width: 767.98px) {
+    .cloudtak-main-menu--chatter {
+        left: 0 !important;
+        right: 0 !important;
+        width: 100vw !important;
+        width: 100dvw !important;
+        min-width: 0 !important;
+        max-width: 100vw !important;
     }
 }
 </style>
