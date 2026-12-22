@@ -16,6 +16,7 @@ type AudioDecoderInstance = {
     state: 'unconfigured' | 'configured' | 'closed';
     configure(config: { codec: string; sampleRate: number; numberOfChannels: number }): void;
     decode(chunk: object): void;
+    reset(): void;
     close(): void;
 };
 
@@ -87,6 +88,8 @@ export class PttAudioEngine {
     private opusWarningSent = false;
 
     private receivedAudioPacket = false;
+
+    private playbackMuted = false;
 
     readonly deviceId: string;
 
@@ -201,6 +204,26 @@ export class PttAudioEngine {
         this.processor.port.postMessage({ type: 'capture', enabled });
     }
 
+    setPlaybackMuted(muted: boolean): void {
+        if (this.playbackMuted === muted) return;
+        this.playbackMuted = muted;
+        this.processor.port.postMessage({ type: 'playback-mute', muted });
+        if (!muted || !this.decoder || this.decoder.state !== 'configured') return;
+
+        try {
+            // Drop frames already queued in WebCodecs when PTT begins so they
+            // cannot emerge as delayed sidetone after the user starts talking.
+            this.decoder.reset();
+            this.decoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 });
+            this.decoderTimestamp = 0;
+        } catch {
+            this.decoder = undefined;
+            this.encodedChunk = undefined;
+            this.opusWarningSent = true;
+            this.callbacks.onWarning('Incoming Opus audio needs a microphone restart after push-to-talk was muted.');
+        }
+    }
+
     async resume(): Promise<void> {
         if (this.context.state !== 'running' && this.context.state !== 'closed') await this.context.resume();
     }
@@ -220,6 +243,7 @@ export class PttAudioEngine {
             this.receivedAudioPacket = true;
             this.callbacks.onAudioPacketReceived(bytes[0] === MESHRELAY_PCM ? 'PCM' : 'Opus');
         }
+        if (this.playbackMuted) return;
 
         if (bytes[0] === MESHRELAY_PCM) {
             if (audioLength % 2 !== 0) return;
@@ -276,6 +300,7 @@ export class PttAudioEngine {
 
     private playDecodedAudio(frame: DecodedAudioFrame): void {
         try {
+            if (this.playbackMuted) return;
             const mono = new Float32Array(frame.numberOfFrames);
             if (frame.numberOfChannels === 1) {
                 frame.copyTo(mono, { planeIndex: 0, format: 'f32-planar' });
@@ -293,6 +318,7 @@ export class PttAudioEngine {
     }
 
     private queuePlayback(samples: Float32Array): void {
+        if (this.playbackMuted) return;
         const copy = samples.slice();
         this.processor.port.postMessage({ type: 'playback', samples: copy }, [copy.buffer]);
     }

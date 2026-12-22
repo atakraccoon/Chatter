@@ -14,17 +14,30 @@ class ChatterPttAudioProcessor extends AudioWorkletProcessor {
         this.playbackCount = 0;
         this.playbackPhase = 0;
         this.playbackStarted = false;
+        this.playbackMuted = false;
         this.port.onmessage = (event) => {
             if (event.data?.type === 'capture') {
                 this.captureEnabled = event.data.enabled === true;
                 if (!this.captureEnabled) this.captureOffset = 0;
+            } else if (event.data?.type === 'playback-mute') {
+                this.playbackMuted = event.data.muted === true;
+                if (this.playbackMuted) this.clearPlayback();
             } else if (event.data?.type === 'playback' && event.data.samples instanceof Float32Array) {
                 this.enqueuePlayback(event.data.samples);
             }
         };
     }
 
+    clearPlayback() {
+        this.playbackRead = 0;
+        this.playbackWrite = 0;
+        this.playbackCount = 0;
+        this.playbackPhase = 0;
+        this.playbackStarted = false;
+    }
+
     enqueuePlayback(samples) {
+        if (this.playbackMuted) return;
         for (const sample of samples) {
             if (this.playbackCount === this.playbackCapacity) {
                 this.playbackRead = (this.playbackRead + 1) % this.playbackCapacity;
@@ -58,6 +71,7 @@ class ChatterPttAudioProcessor extends AudioWorkletProcessor {
     }
 
     play(output) {
+        if (this.playbackMuted) return;
         if (!this.playbackStarted && this.playbackCount >= 1920) {
             this.playbackStarted = true;
         }

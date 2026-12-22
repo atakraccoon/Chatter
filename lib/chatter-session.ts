@@ -73,6 +73,7 @@ function setFloorInactive(message?: string): void {
     floorRequesting.value = false;
     floorGranted.value = false;
     audioEngine?.setCaptureEnabled(false);
+    audioEngine?.setPlaybackMuted(false);
     if (message) floorStatus.value = message;
 }
 
@@ -215,6 +216,7 @@ function handleFloorMessage(reply: GatewayMessage): boolean {
         floorRequesting.value = false;
         floorGranted.value = true;
         floorHolder.value = activeCallsign.value;
+        audioEngine?.setPlaybackMuted(true);
         audioEngine?.setCaptureEnabled(true);
         floorStatus.value = `Transmitting as ${activeCallsign.value}. Release to stop.`;
     } else if (reply.type === 'floor-released') {

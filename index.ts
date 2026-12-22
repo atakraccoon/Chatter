@@ -48,7 +48,7 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         });
 
         if (!this.api.float.has(FLOAT_UID)) {
-            const width = window.innerWidth < 520 ? 196 : 216;
+            const width = window.innerWidth < 520 ? Math.min(280, Math.max(220, window.innerWidth - 24)) : 280;
             this.api.float.add({
                 uid: FLOAT_UID,
                 name: 'Chatter PTT',
@@ -59,9 +59,9 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
                     }
                 },
                 width,
-                height: 224,
+                height: 270,
                 x: Math.max(12, window.innerWidth - width - 16),
-                y: Math.max(108, window.innerHeight - 340)
+                y: Math.max(108, window.innerHeight - 386)
             });
         }
     }

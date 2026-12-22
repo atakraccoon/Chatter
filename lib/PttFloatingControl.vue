@@ -67,8 +67,8 @@ onMounted(initializeChatterSession);
             v-if='authenticated'
             class='chatter-floating-account mb-0'
         >
-            <span>{{ activeCallsign || username }}</span>
-            <span v-if='currentChannelName'> · {{ currentChannelName }}</span>
+            <span class='chatter-floating-channel'>{{ currentChannelName || 'No channel joined' }}</span>
+            <span class='chatter-floating-callsign'>{{ activeCallsign || username }}</span>
         </p>
 
         <button
@@ -78,6 +78,7 @@ onMounted(initializeChatterSession);
             :class='floorGranted ? "btn-danger" : floorRequesting ? "btn-warning" : "btn-primary"'
             :disabled='!canPushToTalk'
             :aria-pressed='floorGranted'
+            :aria-label='floorGranted ? "Transmitting. Release to stop." : floorRequesting ? "Requesting the floor. Keep holding." : "Hold to talk"'
             @pointerdown='startPtt'
             @pointerup='releasePtt'
             @pointercancel='releasePtt'
@@ -89,7 +90,14 @@ onMounted(initializeChatterSession);
             @blur='releasePtt'
             @contextmenu.prevent
         >
-            {{ floorGranted ? 'Transmitting' : floorRequesting ? 'Requesting…' : 'Hold to talk' }}
+            <svg class='chatter-floating-mic' viewBox='0 0 24 24' aria-hidden='true'>
+                <path d='M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 0 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z' />
+                <path d='M5.5 10.5v.7a6.5 6.5 0 0 0 13 0v-.7M12 17.7V21m-3.2 0h6.4' />
+            </svg>
+            <span class='chatter-floating-button-copy'>
+                <strong>{{ floorGranted ? 'Transmitting' : floorRequesting ? 'Requesting…' : 'Hold to talk' }}</strong>
+                <small>{{ floorGranted ? 'Release to stop' : floorRequesting ? 'Keep holding' : 'Press and hold' }}</small>
+            </span>
         </button>
 
         <button
@@ -136,16 +144,16 @@ onMounted(initializeChatterSession);
 .chatter-floating-control {
     box-sizing: border-box;
     display: grid;
-    gap: 0.5rem;
+    gap: 0.7rem;
     width: 100%;
     min-width: 0;
-    padding: 0.65rem;
+    padding: 0.8rem;
 }
 
 .chatter-floating-status {
     display: flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.55rem;
     min-width: 0;
 }
 
@@ -172,7 +180,7 @@ onMounted(initializeChatterSession);
 
 .chatter-state-text {
     overflow: hidden;
-    font-size: 0.82rem;
+    font-size: 0.9rem;
     font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -186,6 +194,21 @@ onMounted(initializeChatterSession);
 }
 
 .chatter-floating-account {
+    display: grid;
+    gap: 0.1rem;
+    min-width: 0;
+    line-height: 1.35;
+}
+
+.chatter-floating-channel {
+    overflow: hidden;
+    font-size: 0.92rem;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chatter-floating-callsign {
     overflow: hidden;
     color: var(--tblr-secondary-color, #667085);
     font-size: 0.78rem;
@@ -194,15 +217,52 @@ onMounted(initializeChatterSession);
 }
 
 .chatter-floating-ptt {
-    min-height: 3.6rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.7rem;
+    min-height: 4.7rem;
     touch-action: none;
     user-select: none;
+    -webkit-user-select: none;
+    white-space: normal;
+}
+
+.chatter-floating-ptt.btn-danger {
+    box-shadow: 0 0.2rem 0.65rem rgba(214, 57, 57, 0.25);
+}
+
+.chatter-floating-mic {
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+}
+
+.chatter-floating-button-copy {
+    display: grid;
+    gap: 0.15rem;
+    min-width: 0;
+    text-align: left;
+}
+
+.chatter-floating-button-copy strong {
     font-size: 1rem;
-    font-weight: 700;
+    line-height: 1.2;
+}
+
+.chatter-floating-button-copy small {
+    font-size: 0.77rem;
+    font-weight: 500;
+    line-height: 1.2;
 }
 
 .chatter-open-panel {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     white-space: normal;
 }
 </style>
