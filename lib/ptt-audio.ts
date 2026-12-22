@@ -35,6 +35,7 @@ type WebCodecsWindow = Window & {
 type PttAudioCallbacks = {
     onAudioFrame(frame: Uint8Array): void;
     onAudioPacketReceived(codec: 'PCM' | 'Opus'): void;
+    onAudioActivity(): void;
     onWarning(message: string): void;
 };
 
@@ -319,6 +320,7 @@ export class PttAudioEngine {
 
     private queuePlayback(samples: Float32Array): void {
         if (this.playbackMuted) return;
+        this.callbacks.onAudioActivity();
         const copy = samples.slice();
         this.processor.port.postMessage({ type: 'playback', samples: copy }, [copy.buffer]);
     }

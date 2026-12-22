@@ -22,15 +22,32 @@ type ChannelOption = {
     name: string;
 };
 
-export type PttDockSide = 'left' | 'right';
+export type PttDockPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+export type PttMode = 'hold' | 'toggle';
 
-const PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-side';
+const PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-position';
+const LEGACY_PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-side';
+const PTT_MODE_STORAGE_KEY = 'cloudtak-chatter-ptt-mode';
 
-function initialPttDockSide(): PttDockSide {
+function isPttDockPosition(value: string | null): value is PttDockPosition {
+    return value === 'top-left' || value === 'top-right' || value === 'bottom-left' || value === 'bottom-right';
+}
+
+function initialPttDockPosition(): PttDockPosition {
     try {
-        return window.localStorage.getItem(PTT_DOCK_STORAGE_KEY) === 'right' ? 'right' : 'left';
+        const savedPosition = window.localStorage.getItem(PTT_DOCK_STORAGE_KEY);
+        if (isPttDockPosition(savedPosition)) return savedPosition;
+        return window.localStorage.getItem(LEGACY_PTT_DOCK_STORAGE_KEY) === 'right' ? 'top-right' : 'top-left';
     } catch {
-        return 'left';
+        return 'top-left';
+    }
+}
+
+function initialPttMode(): PttMode {
+    try {
+        return window.localStorage.getItem(PTT_MODE_STORAGE_KEY) === 'toggle' ? 'toggle' : 'hold';
+    } catch {
+        return 'hold';
     }
 }
 
@@ -38,7 +55,8 @@ export const agency = ref('');
 export const username = ref('');
 export const callsign = ref('');
 export const activeCallsign = ref('');
-export const pttDockSide = ref<PttDockSide>(initialPttDockSide());
+export const pttDockPosition = ref<PttDockPosition>(initialPttDockPosition());
+export const pttMode = ref<PttMode>(initialPttMode());
 export const busy = ref(false);
 export const configLoaded = ref(false);
 export const deviceAvailable = ref(false);
@@ -59,7 +77,9 @@ export const pttHeld = ref(false);
 export const floorRequesting = ref(false);
 export const floorGranted = ref(false);
 export const floorHolder = ref('');
+export const receivingAudio = ref(false);
 export const pageVisible = ref(!document.hidden);
+let receiveActivityTimer: number | undefined;
 let socket: WebSocket | undefined;
 let audioEngine: PttAudioEngine | undefined;
 let pttGeneration = 0;
@@ -78,13 +98,51 @@ let enrollmentChannel: BroadcastChannel | undefined;
 let enrollmentPopup: Window | null = null;
 let enrollmentPopupTimer: number | undefined;
 
-export function setPttDockSide(side: PttDockSide): void {
-    pttDockSide.value = side;
+export function setPttDockPosition(position: PttDockPosition): void {
+    pttDockPosition.value = position;
     try {
-        window.localStorage.setItem(PTT_DOCK_STORAGE_KEY, side);
+        window.localStorage.setItem(PTT_DOCK_STORAGE_KEY, position);
     } catch {
         status.value = 'The PTT position could not be saved in this browser.';
     }
+}
+
+export function setPttMode(mode: PttMode): void {
+    if (pttMode.value !== mode && (pttHeld.value || floorRequesting.value || floorGranted.value)) {
+        releasePtt();
+    }
+    pttMode.value = mode;
+    try {
+        window.localStorage.setItem(PTT_MODE_STORAGE_KEY, mode);
+    } catch {
+        status.value = 'The PTT mode could not be saved in this browser.';
+    }
+}
+
+export function togglePtt(): void {
+    if (pttHeld.value || floorRequesting.value || floorGranted.value) {
+        releasePtt();
+        return;
+    }
+    void startPtt();
+}
+
+function clearReceiveActivity(): void {
+    if (receiveActivityTimer !== undefined) {
+        window.clearTimeout(receiveActivityTimer);
+        receiveActivityTimer = undefined;
+    }
+    receivingAudio.value = false;
+}
+
+function noteReceiveActivity(): void {
+    if (floorGranted.value) return;
+    receivingAudio.value = true;
+    if (receiveActivityTimer !== undefined) window.clearTimeout(receiveActivityTimer);
+    receiveActivityTimer = window.setTimeout(() => {
+        receiveActivityTimer = undefined;
+        receivingAudio.value = false;
+    }, 700);
 }
 
 export function syncCallsignFromCloudTAK(value: string | undefined): void {
@@ -114,6 +172,7 @@ function gatewayUrl(): string {
 }
 
 function setFloorInactive(message?: string): void {
+    clearReceiveActivity();
     pttGeneration += 1;
     pttHeld.value = false;
     floorRequesting.value = false;
@@ -141,6 +200,7 @@ export async function startPtt(event?: PointerEvent | KeyboardEvent): Promise<vo
         }
     }
     if (!canPushToTalk.value || !audioEngine || pttHeld.value || floorRequesting.value || floorGranted.value) return;
+    clearReceiveActivity();
     const generation = pttGeneration + 1;
     pttGeneration = generation;
     pttHeld.value = true;
@@ -193,6 +253,9 @@ function audioCallbacks() {
         },
         onAudioPacketReceived(codec: 'PCM' | 'Opus') {
             audioStatus.value = `Incoming MeshRelay ${codec} audio is reaching Chatter.`;
+        },
+        onAudioActivity() {
+            noteReceiveActivity();
         },
         onWarning(message: string) {
             audioStatus.value = message;
@@ -259,6 +322,7 @@ function handleFloorMessage(reply: GatewayMessage): boolean {
         floorStatus.value = `Queued for the floor at position ${reply.position ?? 'unknown'}. Keep holding to stay in the queue.`;
     } else if (reply.type === 'floor-granted') {
         if (!pttHeld.value) return true;
+        clearReceiveActivity();
         floorRequesting.value = false;
         floorGranted.value = true;
         floorHolder.value = activeCallsign.value;
@@ -561,6 +625,7 @@ export function clearState(): void {
 function onVisibilityChange(): void {
     pageVisible.value = !document.hidden;
     if (document.hidden) {
+        clearReceiveActivity();
         if (pttHeld.value || floorRequesting.value || floorGranted.value) {
             releasePtt();
             floorStatus.value = 'PTT released because Chatter moved to the background. The mic permission stays active while connected, but browsers can suspend hidden-page audio.';

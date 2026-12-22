@@ -25,26 +25,105 @@ import {
     microphoneEnabled,
     microphones,
     pendingChannel,
-    pttDockSide,
+    pttDockPosition,
+    pttMode,
     pttHeld,
+    receivingAudio,
     releasePtt,
     selectedChannel,
     selectedMicrophone,
     signInWithOrganization,
     startPtt,
+    togglePtt,
     status,
-    setPttDockSide,
+    setPttDockPosition,
+    setPttMode,
     switchChannel,
     username
 } from './chatter-session.js';
+import type { PttDockPosition, PttMode } from './chatter-session.js';
 
 const joinedChannelName = computed(() => channels.value.find((channel) => channel.id === currentChannel.value)?.name || 'Waiting for channel');
-const pttLabel = computed(() => floorGranted.value ? 'Transmitting' : floorRequesting.value ? 'Requesting floor' : 'Hold to talk');
+const pttLabel = computed(() => {
+    if (floorGranted.value) return 'Transmitting';
+    if (floorRequesting.value) return 'Requesting floor';
+    if (receivingAudio.value) return 'Receiving';
+    return pttMode.value === 'toggle' ? 'Tap to talk' : 'Hold to talk';
+});
+const pttInstructions = computed(() => {
+    if (floorGranted.value) {
+        if (pttMode.value === 'toggle') return 'Tap again to stop transmitting';
+        return 'Release to stop transmitting';
+    }
+    if (floorRequesting.value) {
+        if (pttMode.value === 'toggle') return 'Tap again to cancel the request';
+        return 'Keep holding to stay in queue';
+    }
+    if (receivingAudio.value) return 'Incoming MeshRelay audio is active';
+    if (pttMode.value === 'toggle') return 'Tap once to transmit, then tap again to stop';
+    return 'Press and hold, then release to stop';
+});
+const pttAriaLabel = computed(() => {
+    if (floorGranted.value) {
+        if (pttMode.value === 'toggle') return 'Transmitting. Tap to stop.';
+        return 'Transmitting. Release to stop.';
+    }
+    if (floorRequesting.value) {
+        if (pttMode.value === 'toggle') return 'Requesting the floor. Tap to cancel.';
+        return 'Requesting the floor. Keep holding.';
+    }
+    if (receivingAudio.value) return 'Receiving MeshRelay audio.';
+    if (pttMode.value === 'toggle') return 'Tap to start transmitting.';
+    return 'Hold to talk.';
+});
+const pttDockPositionLabel = computed(() => {
+    const labels: Record<PttDockPosition, string> = {
+        'top-left': 'Top left',
+        'top-right': 'Top right',
+        'bottom-left': 'Bottom left',
+        'bottom-right': 'Bottom right'
+    };
+    return labels[pttDockPosition.value];
+});
+const pttModeLabel = computed(() => pttMode.value === 'toggle' ? 'Tap to toggle' : 'Press and hold');
 let chatterMenuPanel: HTMLElement | null = null;
 
-function changePttDockSide(event: Event): void {
+function changePttDockPosition(event: Event): void {
     if (!(event.target instanceof HTMLSelectElement)) return;
-    setPttDockSide(event.target.value === 'right' ? 'right' : 'left');
+    const position = event.target.value as PttDockPosition;
+    if (position === 'top-left' || position === 'top-right' || position === 'bottom-left' || position === 'bottom-right') {
+        setPttDockPosition(position);
+    }
+}
+
+function changePttMode(event: Event): void {
+    if (!(event.target instanceof HTMLSelectElement)) return;
+    const mode = event.target.value as PttMode;
+    if (mode === 'hold' || mode === 'toggle') setPttMode(mode);
+}
+
+function onPanelPttPointerDown(event: PointerEvent): void {
+    if (pttMode.value === 'hold') void startPtt(event);
+}
+
+function onPanelPttPointerUp(): void {
+    if (pttMode.value === 'hold') releasePtt();
+}
+
+function onPanelPttKeyDown(event: KeyboardEvent): void {
+    if (pttMode.value === 'toggle') {
+        if (!event.repeat) togglePtt();
+        return;
+    }
+    void startPtt(event);
+}
+
+function onPanelPttKeyUp(): void {
+    if (pttMode.value === 'hold') releasePtt();
+}
+
+function onPanelPttClick(): void {
+    if (pttMode.value === 'toggle') togglePtt();
 }
 
 onMounted(() => {
@@ -206,19 +285,20 @@ onBeforeUnmount(() => {
                     <button
                         type='button'
                         class='ptt-button'
-                        :class='{ "is-transmitting": floorGranted, "is-requesting": floorRequesting }'
+                        :class='{ "is-transmitting": floorGranted, "is-requesting": floorRequesting, "is-receiving": receivingAudio && !floorGranted && !floorRequesting }'
                         :disabled='!canPushToTalk'
-                        :aria-label='floorGranted ? "Transmitting. Release to stop." : floorRequesting ? "Requesting the floor. Keep holding." : "Hold to talk"'
-                        :aria-pressed='floorGranted'
-                        @pointerdown='startPtt'
-                        @pointerup='releasePtt'
-                        @pointercancel='releasePtt'
-                        @lostpointercapture='releasePtt'
-                        @keydown.space.prevent='startPtt'
-                        @keyup.space.prevent='releasePtt'
-                        @keydown.enter.prevent='startPtt'
-                        @keyup.enter.prevent='releasePtt'
-                        @blur='releasePtt'
+                        :aria-label='pttAriaLabel'
+                        :aria-pressed='pttHeld'
+                        @click='onPanelPttClick'
+                        @pointerdown='onPanelPttPointerDown'
+                        @pointerup='onPanelPttPointerUp'
+                        @pointercancel='onPanelPttPointerUp'
+                        @lostpointercapture='onPanelPttPointerUp'
+                        @keydown.space.prevent='onPanelPttKeyDown'
+                        @keyup.space.prevent='onPanelPttKeyUp'
+                        @keydown.enter.prevent='onPanelPttKeyDown'
+                        @keyup.enter.prevent='onPanelPttKeyUp'
+                        @blur='onPanelPttPointerUp'
                         @contextmenu.prevent
                     >
                         <svg
@@ -231,7 +311,7 @@ onBeforeUnmount(() => {
                         </svg>
                         <span class='ptt-button-copy'>
                             <strong>{{ pttLabel }}</strong>
-                            <small>{{ floorGranted ? 'Release to stop transmitting' : floorRequesting ? 'Keep holding to stay in queue' : 'Press and hold, then release to stop' }}</small>
+                            <small>{{ pttInstructions }}</small>
                         </span>
                     </button>
 
@@ -379,28 +459,53 @@ onBeforeUnmount(() => {
             <summary>
                 <span>
                     <span class='chatter-eyebrow'>Map control</span>
-                    <strong>PTT button position</strong>
+                    <strong>PTT controls</strong>
                 </span>
-                <span class='settings-state'>{{ pttDockSide === 'left' ? 'Left' : 'Right' }}</span>
+                <span class='settings-state'>{{ pttDockPositionLabel }} · {{ pttModeLabel }}</span>
             </summary>
             <div class='details-content'>
                 <label
-                    for='chatter-ptt-side'
+                    for='chatter-ptt-position'
                     class='form-label'
                 >
-                    Side when the panel is closed
+                    Button position when Chatter is closed
                 </label>
                 <select
-                    id='chatter-ptt-side'
-                    :value='pttDockSide'
+                    id='chatter-ptt-position'
+                    :value='pttDockPosition'
                     class='form-select chatter-control'
-                    @change='changePttDockSide'
+                    @change='changePttDockPosition'
                 >
-                    <option value='left'>
-                        Left, below the zoom controls
+                    <option value='top-left'>
+                        Top left, below the zoom controls
                     </option>
-                    <option value='right'>
-                        Right, below the pencil-plus button
+                    <option value='top-right'>
+                        Top right, at the right edge
+                    </option>
+                    <option value='bottom-left'>
+                        Bottom left, above the location panel
+                    </option>
+                    <option value='bottom-right'>
+                        Bottom right, above the map attribution
+                    </option>
+                </select>
+                <label
+                    for='chatter-ptt-mode'
+                    class='form-label'
+                >
+                    Talk button behavior
+                </label>
+                <select
+                    id='chatter-ptt-mode'
+                    :value='pttMode'
+                    class='form-select chatter-control'
+                    @change='changePttMode'
+                >
+                    <option value='hold'>
+                        Press and hold to talk
+                    </option>
+                    <option value='toggle'>
+                        Tap to start and stop talking
                     </option>
                 </select>
             </div>
@@ -667,6 +772,11 @@ onBeforeUnmount(() => {
     box-shadow: 0 0.25rem 0.75rem rgba(214, 57, 57, 0.25);
 }
 
+.ptt-button.is-receiving {
+    background: var(--tblr-success, #2fb344);
+    box-shadow: 0 0.25rem 0.75rem rgba(47, 179, 68, 0.25);
+}
+
 .ptt-mic-icon {
     flex: 0 0 auto;
     width: 2.5rem;
@@ -895,8 +1005,17 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-@media (max-width: 767.98px) {
+@media (max-width: 767.98px), (pointer: coarse) and (hover: none) {
     .cloudtak-main-menu--chatter {
+        left: 0 !important;
+        right: 0 !important;
+        width: 100vw !important;
+        width: 100dvw !important;
+        min-width: 0 !important;
+        max-width: 100vw !important;
+    }
+
+    .cloudtak-main-menu:has(.chatter-panel) {
         left: 0 !important;
         right: 0 !important;
         width: 100vw !important;
