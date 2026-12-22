@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 8997)
-Total output lines: 945
-
 <script setup lang='ts'>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { PttAudioEngine } from './ptt-audio.js';
@@ -329,7 +326,219 @@ async function loadGatewayConfig(): Promise<void> {
             username?: string;
         };
         enrollmentUrl.value = typeof config.meshRelayEnrollUrl === 'string' ? config.meshRelayEnrollUrl : '';
-        d…1997 tokens truncated…      {{ status }}
+        deviceAvailable.value = config.deviceAvailable === true;
+        if (deviceAvailable.value) {
+            agency.value = config.agency || '';
+            username.value = config.username || '';
+            status.value = 'A MeshRelay device is saved securely in this browser.';
+        } else if (!enrollmentUrl.value) {
+            status.value = 'MeshRelay organization sign-in is not configured on the Chatter gateway.';
+        }
+    } catch (error) {
+        status.value = error instanceof Error ? error.message : 'Chatter gateway configuration is unavailable.';
+    } finally {
+        configLoaded.value = true;
+    }
+}
+
+function finishEnrollmentWait(): void {
+    enrollmentChannel?.close();
+    enrollmentChannel = undefined;
+    if (enrollmentPopupTimer !== undefined) window.clearInterval(enrollmentPopupTimer);
+    enrollmentPopupTimer = undefined;
+    enrollmentPopup = null;
+}
+
+function signInWithOrganization(): void {
+    if (!canSignIn.value) return;
+    if (!configLoaded.value || !enrollmentUrl.value) {
+        status.value = 'MeshRelay organization sign-in is not configured. Ask your administrator to enable the MeshRelay self-enrollment handoff.';
+        return;
+    }
+    if (typeof BroadcastChannel !== 'function') {
+        status.value = 'This browser does not support the secure Chatter enrollment handoff. Update the browser or use a current Chrome, Edge, Firefox, or Safari release.';
+        return;
+    }
+
+    finishEnrollmentWait();
+    enrollmentChannel = new BroadcastChannel('cloudtak-chatter-enrollment-v1');
+    enrollmentChannel.addEventListener('message', (event: MessageEvent<GatewayMessage>) => {
+        const reply = event.data;
+        if (reply.type === 'chatter-enrollment-error') {
+            finishEnrollmentWait();
+            busy.value = false;
+            status.value = reply.message || 'MeshRelay enrollment could not be completed.';
+            return;
+        }
+        if (reply.type !== 'chatter-device-ready') return;
+        agency.value = reply.agency || '';
+        username.value = reply.username || '';
+        deviceAvailable.value = true;
+        finishEnrollmentWait();
+        busy.value = false;
+        status.value = 'MeshRelay account enrolled. Connecting to voice…';
+        connectToMeshRelay();
+    });
+
+    enrollmentPopup = window.open(enrollmentUrl.value, 'chatter-meshrelay-enrollment', 'popup,width=620,height=780');
+    if (!enrollmentPopup) {
+        finishEnrollmentWait();
+        status.value = 'The sign-in window was blocked. Allow pop-ups for CloudTAK and try again.';
+        return;
+    }
+    busy.value = true;
+    status.value = 'Sign in on the MeshRelay page, show your one-time code, then choose Continue to Chatter.';
+    enrollmentPopupTimer = window.setInterval(() => {
+        if (enrollmentPopup?.closed) {
+            finishEnrollmentWait();
+            busy.value = false;
+            status.value = 'The MeshRelay sign-in window closed before Chatter received an enrollment code.';
+        }
+    }, 500);
+}
+
+function connectToMeshRelay(): void {
+    if (!deviceAvailable.value || busy.value || authenticated.value) return;
+    busy.value = true;
+    authenticated.value = false;
+    status.value = 'Checking the saved MeshRelay device…';
+    socket?.close();
+    try {
+        socket = new WebSocket(gatewayUrl());
+        socket.binaryType = 'arraybuffer';
+    } catch {
+        busy.value = false;
+        status.value = 'Could not open the Chatter voice connection.';
+        return;
+    }
+
+    socket.addEventListener('open', () => {
+        const currentSocket = socket;
+        if (!currentSocket || currentSocket.readyState !== WebSocket.OPEN) {
+            busy.value = false;
+            status.value = 'Chatter closed before checking the saved MeshRelay device.';
+            return;
+        }
+        currentSocket.send(JSON.stringify({ type: 'connect', callsign: callsign.value.trim() }));
+    }, { once: true });
+    socket.addEventListener('message', handleGatewayMessage);
+    socket.addEventListener('error', () => {
+        if (!authenticated.value) {
+            busy.value = false;
+            status.value = 'Chatter sign-in transport is unavailable. Check the gateway and HTTPS proxy.';
+        }
+    });
+    socket.addEventListener('close', () => {
+        busy.value = false;
+        audioEngine?.close();
+        audioEngine = undefined;
+        microphoneEnabled.value = false;
+        microphones.value = [];
+        setFloorInactive();
+        if (!authenticated.value && status.value === 'Checking the saved MeshRelay device…') {
+            deviceAvailable.value = false;
+            void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
+            status.value = 'The saved MeshRelay device is no longer valid. Sign in through your organization again.';
+        } else if (authenticated.value) {
+            authenticated.value = false;
+            channels.value = [];
+            currentChannel.value = undefined;
+            selectedChannel.value = '';
+            pendingChannel.value = undefined;
+            activeCallsign.value = '';
+            status.value = 'Chatter session closed. Connect again to restore voice.';
+        }
+    });
+}
+
+function clearState(): void {
+    audioEngine?.close();
+    audioEngine = undefined;
+    microphoneEnabled.value = false;
+    microphones.value = [];
+    selectedMicrophone.value = '';
+    channels.value = [];
+    currentChannel.value = undefined;
+    selectedChannel.value = '';
+    pendingChannel.value = undefined;
+    activeCallsign.value = '';
+    authenticated.value = false;
+    busy.value = false;
+    deviceAvailable.value = false;
+    setFloorInactive();
+    socket?.close();
+    socket = undefined;
+    status.value = 'Signed out of this browser device.';
+    audioStatus.value = 'Enable the microphone to hear and transmit voice.';
+    floorStatus.value = 'Hold the button to request the MeshRelay floor.';
+    void fetch('/chatter/device/logout', { method: 'POST', credentials: 'same-origin' });
+}
+
+function onVisibilityChange(): void {
+    pageVisible.value = !document.hidden;
+    if (document.hidden) {
+        if (pttHeld.value || floorRequesting.value || floorGranted.value) {
+            releasePtt();
+            floorStatus.value = 'PTT released because Chatter moved to the background. The mic permission stays active while connected, but browsers can suspend hidden-page audio.';
+        }
+    } else if (microphoneEnabled.value) {
+        void audioEngine?.resume().catch(() => {});
+    }
+}
+
+function onWindowBlur(): void {
+    releasePtt();
+}
+
+document.addEventListener('visibilitychange', onVisibilityChange);
+window.addEventListener('blur', onWindowBlur);
+navigator.mediaDevices?.addEventListener?.('devicechange', refreshMicrophones);
+
+onBeforeUnmount(() => {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    window.removeEventListener('blur', onWindowBlur);
+    navigator.mediaDevices?.removeEventListener?.('devicechange', refreshMicrophones);
+    finishEnrollmentWait();
+    audioEngine?.close();
+    socket?.close();
+});
+
+onMounted(() => {
+    void loadGatewayConfig();
+});
+</script>
+
+<template>
+    <section
+        class='chatter-panel cloudtak-panel'
+        aria-labelledby='voice-title'
+    >
+        <header class='chatter-heading'>
+            <div>
+                <h2
+                    id='voice-title'
+                    class='h3 mb-1'
+                >
+                    Chatter
+                </h2>
+                <p class='text-muted small mb-0'>
+                    MeshRelay group voice
+                </p>
+            </div>
+            <span
+                v-if='authenticated'
+                class='badge bg-success-lt text-success'
+            >
+                Connected
+            </span>
+        </header>
+
+        <div
+            class='alert alert-secondary py-2 mb-0 chatter-session-status'
+            role='status'
+            aria-live='polite'
+        >
+            {{ status }}
         </div>
 
         <section
