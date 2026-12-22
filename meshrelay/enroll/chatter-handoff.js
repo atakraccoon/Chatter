@@ -1,5 +1,3 @@
-/* global window, document, URL, URLSearchParams */
-
 (() => {
     const code = document.getElementById('enroll-qr');
     const actions = document.querySelector('.enroll-actions');

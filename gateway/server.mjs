@@ -1,4 +1,4 @@
-/* global Buffer, URL, process */
+/* global Buffer, process */
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';

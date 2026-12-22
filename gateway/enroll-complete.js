@@ -1,5 +1,3 @@
-/* global BroadcastChannel, window, document, fetch, URLSearchParams, history, setTimeout */
-
 (() => {
     const statusElement = document.getElementById('handoff-status');
     const setStatus = (message) => {
