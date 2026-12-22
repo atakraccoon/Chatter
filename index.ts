@@ -312,7 +312,7 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
     };
 
     private readonly onKeyboardKeyDown = (event: KeyboardEvent): void => {
-        if (event.code !== pttKeyCode.value || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.code !== pttKeyCode.value || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         if (event.target instanceof Element) {
             if (event.target.closest('[data-chatter-ptt-key-capture]')) return;
             if (event.target.closest('input, textarea, select, summary, [contenteditable="true"]')) return;
@@ -321,6 +321,8 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         }
         if (!canPushToTalk.value) return;
         event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
         if (pttMode.value === 'toggle') {
             togglePtt();
             return;
@@ -334,6 +336,7 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
         if (event.code !== this.keyboardPttCode) return;
         this.keyboardPttCode = undefined;
         event.preventDefault();
+        event.stopPropagation();
         releasePtt();
     };
 
