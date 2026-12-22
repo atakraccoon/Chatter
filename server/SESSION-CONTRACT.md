@@ -9,7 +9,7 @@ The plugin uses MeshRelay's existing OIDC-backed self-enrollment page to establi
 3. The callback removes the fragment from browser history and POSTs the code to the Chatter gateway. The gateway verifies the pinned MeshRelay identity and performs MRS1 authentication. MeshRelay consumes the one-time code and returns a new device key.
 4. The gateway encrypts the device key, agency, and username into a 30-day `HttpOnly`, `Secure`, `SameSite=Strict` cookie. No key is exposed to plugin JavaScript or local storage. Chatter then connects over same-origin WSS; the gateway reads the cookie and opens a regular MRS1 UDP session.
 5. MeshRelay enforces the account's active state, channel permissions, and floor rules. The gateway joins wire channel 0, sends heartbeats, returns the authorized agency channels, and accepts channel changes only from that list.
-6. The browser may set a callsign independently. MeshRelay validates callsign ownership when the gateway joins it. A blank callsign uses the MeshRelay username.
+6. The browser reads `tak_callsign` from CloudTAK Settings → Callsign & Device Preferences and sends it when connecting. If the user changes the profile callsign, Chatter closes and reconnects the MeshRelay voice session with the new value, then restores the previously selected channel. MeshRelay validates callsign ownership. If no CloudTAK callsign is available, the MeshRelay username is used.
 7. Sign-out clears the encrypted cookie. The user can connect with the saved device from the same browser for up to 30 days, until sign-out, cookie-key rotation, or MeshRelay revocation.
 
 ## Trust and deployment boundaries

@@ -10,11 +10,11 @@ CloudTAK's OIDC session is not used as MeshRelay authorization. Chatter never co
 
 The MeshRelay `/enroll` page authenticates the user with OIDC, resolves the verified subject to the MeshRelay account, and issues a single-use QR/device code. The Chatter MeshRelay patch adds a user-triggered **Continue to Chatter** action that sends the code to a same-origin callback through a URL fragment. The callback removes the fragment from browser history before sending it to the gateway. The gateway verifies the pinned MeshRelay identity, exchanges the one-time code through MRS1, and saves the device key in an AES-GCM encrypted, `HttpOnly`, `Secure`, `SameSite=Strict` cookie for 30 days.
 
-The browser connects to the gateway over same-origin WSS. MeshRelay permissions and channel membership remain in effect. The gateway joins channel 1, displays allowed channels, supports channel switching, requests the MeshRelay floor, and relays audio. A user may choose a callsign; MeshRelay validates ownership.
+The browser connects to the gateway over same-origin WSS. MeshRelay permissions and channel membership remain in effect. The gateway joins channel 1, displays allowed channels, supports channel switching, requests the MeshRelay floor, and relays audio. Chatter reads `tak_callsign` from the CloudTAK profile settings. Changes are applied to the active MeshRelay session and the current channel is restored; MeshRelay validates callsign ownership.
 
 ## Current implementation
 
-- CloudTAK plugin: OIDC-backed MeshRelay enrollment handoff, saved browser device, callsign, channels, microphone, and PTT UI.
+- CloudTAK plugin: OIDC-backed MeshRelay enrollment handoff, saved browser device, CloudTAK profile callsign sync, channels, microphone, and PTT UI.
 - Gateway: MRS1 device-key authentication, server-fingerprint pinning, encrypted device cookie, channel and floor operations, audio relay.
 - MeshRelay v4.20.0: patch in `meshrelay/` to hand the user-consented one-time code back to Chatter.
 - Deployment docs: gateway configuration, proxy routes, MeshRelay integration, and CloudTAK build instructions.

@@ -25,6 +25,7 @@ import {
     microphoneEnabled,
     microphones,
     pendingChannel,
+    pttDockSide,
     pttHeld,
     releasePtt,
     selectedChannel,
@@ -32,12 +33,18 @@ import {
     signInWithOrganization,
     startPtt,
     status,
+    setPttDockSide,
     switchChannel,
     username
 } from './chatter-session.js';
 
 const joinedChannelName = computed(() => channels.value.find((channel) => channel.id === currentChannel.value)?.name || 'Waiting for channel');
 const pttLabel = computed(() => floorGranted.value ? 'Transmitting' : floorRequesting.value ? 'Requesting floor' : 'Hold to talk');
+
+function changePttDockSide(event: Event): void {
+    if (!(event.target instanceof HTMLSelectElement)) return;
+    setPttDockSide(event.target.value === 'right' ? 'right' : 'left');
+}
 
 onMounted(initializeChatterSession);
 </script>
@@ -88,22 +95,7 @@ onMounted(initializeChatterSession);
                 </p>
 
                 <div class='signin-form'>
-                    <div>
-                        <label for='meshrelay-callsign' class='form-label'>
-                            Callsign <span class='text-muted'>(optional)</span>
-                        </label>
-                        <input
-                            id='meshrelay-callsign'
-                            v-model='callsign'
-                            class='form-control chatter-control'
-                            type='text'
-                            autocomplete='nickname'
-                            placeholder='Use your MeshRelay username'
-                            :disabled='busy'
-                            maxlength='64'
-                        >
-                        <div class='form-hint'>Other users see this name on the channel.</div>
-                    </div>
+                    <p class='callsign-sync-note'>CloudTAK callsign: <strong>{{ callsign || 'Not set' }}</strong>. MeshRelay uses this value. Change it in CloudTAK Settings → Callsign & Device Preferences.</p>
                     <button
                         v-if='deviceAvailable'
                         type='button'
@@ -263,12 +255,35 @@ onMounted(initializeChatterSession);
                     <dl class='account-summary'>
                         <div><dt>Agency</dt><dd>{{ agency }}</dd></div>
                         <div><dt>Username</dt><dd>{{ username }}</dd></div>
-                        <div><dt>Callsign</dt><dd>{{ activeCallsign }}</dd></div>
+                        <div><dt>CloudTAK callsign</dt><dd>{{ callsign }}</dd></div>
+                        <div><dt>MeshRelay callsign</dt><dd>{{ activeCallsign }}</dd></div>
                     </dl>
                     <button type='button' class='btn btn-outline-secondary sign-out-button' @click='clearState'>Sign out</button>
                 </div>
             </details>
         </template>
+
+        <details class='card chatter-details-card'>
+            <summary>
+                <span>
+                    <span class='chatter-eyebrow'>Map control</span>
+                    <strong>PTT button position</strong>
+                </span>
+                <span class='settings-state'>{{ pttDockSide === 'left' ? 'Left' : 'Right' }}</span>
+            </summary>
+            <div class='details-content'>
+                <label for='chatter-ptt-side' class='form-label'>Side when the panel is closed</label>
+                <select
+                    id='chatter-ptt-side'
+                    :value='pttDockSide'
+                    class='form-select chatter-control'
+                    @change='changePttDockSide'
+                >
+                    <option value='left'>Left, below the zoom controls</option>
+                    <option value='right'>Right, below the menu button</option>
+                </select>
+            </div>
+        </details>
     </section>
 </template>
 
@@ -416,6 +431,13 @@ onMounted(initializeChatterSession);
     color: var(--tblr-secondary-color, #667085);
     font-size: 0.95rem;
     line-height: 1.55;
+}
+
+.callsign-sync-note {
+    margin: -0.25rem 0 0;
+    color: var(--tblr-secondary-color, #667085);
+    font-size: 0.88rem;
+    line-height: 1.45;
 }
 
 .signin-form {

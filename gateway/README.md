@@ -31,7 +31,7 @@ Proxy `/chatter/ws`, `/chatter/config`, `/chatter/device/claim`, `/chatter/devic
 
 ## MeshRelay session
 
-After a saved-device connection, the gateway verifies MRS1 over UDP, joins wire channel 0 (MeshRelay channel 1), sends a heartbeat every 10 seconds, displays agency channel names, supports switching only to listed channels, requests the talk floor, and relays audio. A callsign can be set independently; MeshRelay validates ownership. If the callsign is blank, the MeshRelay username is used.
+After a saved-device connection, the gateway verifies MRS1 over UDP, joins wire channel 0 (MeshRelay channel 1), sends a heartbeat every 10 seconds, displays agency channel names, supports switching only to listed channels, requests the talk floor, and relays audio. The plugin sends the callsign from CloudTAK Settings → Callsign & Device Preferences. MeshRelay validates ownership. If CloudTAK has no callsign value, the MeshRelay username is used.
 
 The browser asks for microphone permission only after a user action. Outgoing PCM and incoming PCM/Opus use the existing audio path. Opus playback depends on WebCodecs support. The browser and operating system may suspend background audio or microphone capture, so Chatter releases PTT on tab hide or focus loss.
 

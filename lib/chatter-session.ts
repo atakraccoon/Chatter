@@ -22,10 +22,23 @@ type ChannelOption = {
     name: string;
 };
 
+export type PttDockSide = 'left' | 'right';
+
+const PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-side';
+
+function initialPttDockSide(): PttDockSide {
+    try {
+        return window.localStorage.getItem(PTT_DOCK_STORAGE_KEY) === 'right' ? 'right' : 'left';
+    } catch {
+        return 'left';
+    }
+}
+
 export const agency = ref('');
 export const username = ref('');
 export const callsign = ref('');
 export const activeCallsign = ref('');
+export const pttDockSide = ref<PttDockSide>(initialPttDockSide());
 export const busy = ref(false);
 export const configLoaded = ref(false);
 export const deviceAvailable = ref(false);
@@ -50,6 +63,9 @@ export const pageVisible = ref(!document.hidden);
 let socket: WebSocket | undefined;
 let audioEngine: PttAudioEngine | undefined;
 let pttGeneration = 0;
+let reconnectingForCallsignChange = false;
+let channelToRestoreAfterCallsignChange: number | undefined;
+let callsignSentForConnection = '';
 export const canPushToTalk = computed(() => authenticated.value
     && microphoneEnabled.value
     && currentChannel.value !== undefined
@@ -61,6 +77,36 @@ export const canSignIn = computed(() => !busy.value && !authenticated.value);
 let enrollmentChannel: BroadcastChannel | undefined;
 let enrollmentPopup: Window | null = null;
 let enrollmentPopupTimer: number | undefined;
+
+export function setPttDockSide(side: PttDockSide): void {
+    pttDockSide.value = side;
+    try {
+        window.localStorage.setItem(PTT_DOCK_STORAGE_KEY, side);
+    } catch {
+        status.value = 'The PTT position could not be saved in this browser.';
+    }
+}
+
+export function syncCallsignFromCloudTAK(value: string | undefined): void {
+    if (typeof value !== 'string') return;
+    const nextCallsign = value.trim();
+    if (callsign.value === nextCallsign && activeCallsign.value === nextCallsign) return;
+    callsign.value = nextCallsign;
+    if (nextCallsign.length > 64) {
+        status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
+        return;
+    }
+    if (!authenticated.value || !deviceAvailable.value || activeCallsign.value === nextCallsign) return;
+    if (reconnectingForCallsignChange || socket?.readyState !== WebSocket.OPEN) return;
+
+    reconnectingForCallsignChange = true;
+    channelToRestoreAfterCallsignChange = currentChannel.value;
+    releasePtt();
+    busy.value = true;
+    authenticated.value = false;
+    status.value = `Updating MeshRelay callsign to ${nextCallsign}…`;
+    socket.close(1000, 'CloudTAK callsign changed');
+}
 
 function gatewayUrl(): string {
     const scheme = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -266,13 +312,29 @@ function handleGatewayMessage(event: MessageEvent): void {
         agency.value = reply.agency || agency.value;
         username.value = reply.username || username.value;
         activeCallsign.value = reply.callsign || username.value.trim();
+        if (callsignSentForConnection !== callsign.value.trim()) {
+            syncCallsignFromCloudTAK(callsign.value);
+            return;
+        }
         status.value = `MeshRelay account authenticated as ${activeCallsign.value}.`;
     } else if (reply.type === 'channels') {
+        if (reconnectingForCallsignChange && channelToRestoreAfterCallsignChange === undefined
+            && typeof reply.currentChannel === 'number') {
+            channelToRestoreAfterCallsignChange = reply.currentChannel;
+        }
         if (reply.channels) channels.value = reply.channels;
         if (typeof reply.currentChannel === 'number') currentChannel.value = reply.currentChannel;
         pendingChannel.value = undefined;
         selectedChannel.value = currentChannel.value === undefined ? '' : String(currentChannel.value);
         const joinedChannel = channels.value.find((channel) => channel.id === currentChannel.value);
+        const restoreChannel = channelToRestoreAfterCallsignChange;
+        channelToRestoreAfterCallsignChange = undefined;
+        if (restoreChannel !== undefined && restoreChannel !== currentChannel.value
+            && channels.value.some((channel) => channel.id === restoreChannel)) {
+            selectedChannel.value = String(restoreChannel);
+            switchChannel();
+            return;
+        }
         status.value = joinedChannel ? `Connected to ${joinedChannel.name}.` : 'MeshRelay agency channels loaded.';
     } else if (reply.type === 'channel-switching') {
         pendingChannel.value = reply.channel;
@@ -289,7 +351,7 @@ function handleGatewayMessage(event: MessageEvent): void {
         currentChannel.value = undefined;
         pendingChannel.value = undefined;
         activeCallsign.value = '';
-        status.value = reply.message || 'MeshRelay rejected this callsign. Edit it and sign in again.';
+        status.value = reply.message || 'MeshRelay rejected the CloudTAK callsign. Correct it in CloudTAK Settings.';
         socket?.close();
     } else if (reply.type === 'session-error') {
         authenticated.value = false;
@@ -400,6 +462,10 @@ export function signInWithOrganization(): void {
 
 export function connectToMeshRelay(): void {
     if (!deviceAvailable.value || busy.value || authenticated.value) return;
+    if (callsign.value.trim().length > 64) {
+        status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
+        return;
+    }
     busy.value = true;
     authenticated.value = false;
     status.value = 'Checking the saved MeshRelay device…';
@@ -420,7 +486,8 @@ export function connectToMeshRelay(): void {
             status.value = 'Chatter closed before checking the saved MeshRelay device.';
             return;
         }
-        currentSocket.send(JSON.stringify({ type: 'connect', callsign: callsign.value.trim() }));
+        callsignSentForConnection = callsign.value.trim();
+        currentSocket.send(JSON.stringify({ type: 'connect', callsign: callsignSentForConnection }));
     }, { once: true });
     socket.addEventListener('message', handleGatewayMessage);
     socket.addEventListener('error', () => {
@@ -430,6 +497,20 @@ export function connectToMeshRelay(): void {
         }
     });
     socket.addEventListener('close', () => {
+        if (reconnectingForCallsignChange) {
+            reconnectingForCallsignChange = false;
+            setFloorInactive();
+            floorHolder.value = '';
+            channels.value = [];
+            currentChannel.value = undefined;
+            selectedChannel.value = '';
+            pendingChannel.value = undefined;
+            busy.value = false;
+            window.setTimeout(() => {
+                if (deviceAvailable.value && !authenticated.value) connectToMeshRelay();
+            }, 0);
+            return;
+        }
         busy.value = false;
         audioEngine?.close();
         audioEngine = undefined;
@@ -453,6 +534,8 @@ export function connectToMeshRelay(): void {
 }
 
 export function clearState(): void {
+    reconnectingForCallsignChange = false;
+    channelToRestoreAfterCallsignChange = undefined;
     audioEngine?.close();
     audioEngine = undefined;
     microphoneEnabled.value = false;
@@ -509,6 +592,8 @@ export function initializeChatterSession(): void {
 }
 
 export function shutdownChatterSession(): void {
+    reconnectingForCallsignChange = false;
+    channelToRestoreAfterCallsignChange = undefined;
     if (listenersRegistered) {
         document.removeEventListener('visibilitychange', onVisibilityChange);
         window.removeEventListener('blur', onWindowBlur);
