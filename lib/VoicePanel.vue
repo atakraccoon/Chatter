@@ -55,9 +55,16 @@ onMounted(initializeChatterSession);
         aria-labelledby='voice-title'
     >
         <header class='chatter-heading'>
-            <div class='chatter-brand-mark' aria-hidden='true'>CH</div>
+            <div
+                class='chatter-brand-mark'
+                aria-hidden='true'
+            >
+                CH
+            </div>
             <div class='chatter-brand-copy'>
-                <h2 id='voice-title'>Chatter</h2>
+                <h2 id='voice-title'>
+                    Chatter
+                </h2>
                 <p>MeshRelay voice</p>
             </div>
             <span
@@ -73,7 +80,11 @@ onMounted(initializeChatterSession);
             role='status'
             aria-live='polite'
         >
-            <span class='status-indicator' :class='{ "is-connected": authenticated }' aria-hidden='true' />
+            <span
+                class='status-indicator'
+                :class='{ "is-connected": authenticated }'
+                aria-hidden='true'
+            />
             <span>{{ status }}</span>
         </div>
 
@@ -84,10 +95,19 @@ onMounted(initializeChatterSession);
         >
             <div class='card-body'>
                 <div class='signin-intro'>
-                    <span class='signin-symbol' aria-hidden='true'>MR</span>
+                    <span
+                        class='signin-symbol'
+                        aria-hidden='true'
+                    >
+                        MR
+                    </span>
                     <div>
-                        <p class='chatter-eyebrow'>Your voice account</p>
-                        <h3 id='signin-title'>Sign in to Chatter</h3>
+                        <p class='chatter-eyebrow'>
+                            Your voice account
+                        </p>
+                        <h3 id='signin-title'>
+                            Sign in to Chatter
+                        </h3>
                     </div>
                 </div>
                 <p class='signin-description'>
@@ -95,7 +115,9 @@ onMounted(initializeChatterSession);
                 </p>
 
                 <div class='signin-form'>
-                    <p class='callsign-sync-note'>CloudTAK callsign: <strong>{{ callsign || 'Not set' }}</strong>. MeshRelay uses this value. Change it in CloudTAK Settings → Callsign & Device Preferences.</p>
+                    <p class='callsign-sync-note'>
+                        CloudTAK callsign: <strong>{{ callsign || 'Not set' }}</strong>. MeshRelay uses this value. Change it in CloudTAK Settings → Callsign & Device Preferences.
+                    </p>
                     <button
                         v-if='deviceAvailable'
                         type='button'
@@ -114,8 +136,18 @@ onMounted(initializeChatterSession);
                     >
                         {{ busy ? 'Waiting for sign-in…' : 'Continue with organization sign-in' }}
                     </button>
-                    <div v-if='!configLoaded' class='form-hint' role='status'>Loading sign-in settings…</div>
-                    <div v-else-if='!enrollmentUrl' class='form-hint text-danger' role='alert'>
+                    <div
+                        v-if='!configLoaded'
+                        class='form-hint'
+                        role='status'
+                    >
+                        Loading sign-in settings…
+                    </div>
+                    <div
+                        v-else-if='!enrollmentUrl'
+                        class='form-hint text-danger'
+                        role='alert'
+                    >
                         Organization sign-in is not available. Check the Chatter gateway setup.
                     </div>
                 </div>
@@ -123,11 +155,18 @@ onMounted(initializeChatterSession);
         </section>
 
         <template v-else>
-            <section class='card chatter-ptt-card' aria-labelledby='ptt-title'>
+            <section
+                class='card chatter-ptt-card'
+                aria-labelledby='ptt-title'
+            >
                 <div class='ptt-card-heading'>
                     <div>
-                        <p class='chatter-eyebrow'>Current channel</p>
-                        <h3 id='ptt-title'>{{ joinedChannelName }}</h3>
+                        <p class='chatter-eyebrow'>
+                            Current channel
+                        </p>
+                        <h3 id='ptt-title'>
+                            {{ joinedChannelName }}
+                        </h3>
                     </div>
                     <span
                         class='badge ptt-state-badge'
@@ -138,7 +177,10 @@ onMounted(initializeChatterSession);
                     </span>
                 </div>
 
-                <div v-if='!microphoneEnabled' class='microphone-enable'>
+                <div
+                    v-if='!microphoneEnabled'
+                    class='microphone-enable'
+                >
                     <p>Enable your microphone to hear and transmit on this channel.</p>
                     <button
                         type='button'
@@ -169,7 +211,11 @@ onMounted(initializeChatterSession);
                         @blur='releasePtt'
                         @contextmenu.prevent
                     >
-                        <svg class='ptt-mic-icon' viewBox='0 0 24 24' aria-hidden='true'>
+                        <svg
+                            class='ptt-mic-icon'
+                            viewBox='0 0 24 24'
+                            aria-hidden='true'
+                        >
                             <path d='M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 0 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z' />
                             <path d='M5.5 10.5v.7a6.5 6.5 0 0 0 13 0v-.7M12 17.7V21m-3.2 0h6.4' />
                         </svg>
@@ -179,23 +225,44 @@ onMounted(initializeChatterSession);
                         </span>
                     </button>
 
-                    <div class='voice-feedback' role='status' aria-live='polite'>
+                    <div
+                        class='voice-feedback'
+                        role='status'
+                        aria-live='polite'
+                    >
                         <p>{{ floorStatus }}</p>
-                        <p class='voice-audio-status'>{{ audioStatus }}</p>
-                        <p class='voice-half-duplex-note'>Playback pauses while you transmit to prevent delayed self-echo.</p>
+                        <p class='voice-audio-status'>
+                            {{ audioStatus }}
+                        </p>
+                        <p class='voice-half-duplex-note'>
+                            Playback pauses while you transmit to prevent delayed self-echo.
+                        </p>
                     </div>
                 </template>
             </section>
 
-            <section v-if='channels.length > 0' class='card chatter-section-card' aria-labelledby='channel-select-title'>
+            <section
+                v-if='channels.length > 0'
+                class='card chatter-section-card'
+                aria-labelledby='channel-select-title'
+            >
                 <div class='section-heading'>
                     <div>
-                        <p class='chatter-eyebrow'>Agency</p>
-                        <h3 id='channel-select-title'>Channels</h3>
+                        <p class='chatter-eyebrow'>
+                            Agency
+                        </p>
+                        <h3 id='channel-select-title'>
+                            Channels
+                        </h3>
                     </div>
                     <span class='badge bg-secondary-lt text-secondary'>{{ channels.length }}</span>
                 </div>
-                <label for='meshrelay-channel' class='form-label'>Change channel</label>
+                <label
+                    for='meshrelay-channel'
+                    class='form-label'
+                >
+                    Change channel
+                </label>
                 <select
                     id='meshrelay-channel'
                     v-model='selectedChannel'
@@ -203,11 +270,21 @@ onMounted(initializeChatterSession);
                     :disabled='pendingChannel !== undefined || pttHeld || floorRequesting || floorGranted'
                     @change='switchChannel'
                 >
-                    <option v-for='channel in channels' :key='channel.id' :value='String(channel.id)'>
+                    <option
+                        v-for='channel in channels'
+                        :key='channel.id'
+                        :value='String(channel.id)'
+                    >
                         {{ channel.name }}{{ channel.id === currentChannel ? ' · Joined' : '' }}
                     </option>
                 </select>
-                <p v-if='pendingChannel !== undefined' class='channel-waiting' role='status'>Waiting for MeshRelay to confirm…</p>
+                <p
+                    v-if='pendingChannel !== undefined'
+                    class='channel-waiting'
+                    role='status'
+                >
+                    Waiting for MeshRelay to confirm…
+                </p>
             </section>
 
             <details class='card chatter-details-card'>
@@ -220,7 +297,12 @@ onMounted(initializeChatterSession);
                 </summary>
                 <div class='details-content'>
                     <div v-if='microphones.length > 1'>
-                        <label for='meshrelay-microphone' class='form-label'>Input device</label>
+                        <label
+                            for='meshrelay-microphone'
+                            class='form-label'
+                        >
+                            Input device
+                        </label>
                         <select
                             id='meshrelay-microphone'
                             v-model='selectedMicrophone'
@@ -228,18 +310,32 @@ onMounted(initializeChatterSession);
                             :disabled='microphoneBusy || pttHeld || floorRequesting || floorGranted'
                             @change='changeMicrophone'
                         >
-                            <option v-for='(microphone, index) in microphones' :key='microphone.deviceId' :value='microphone.deviceId'>
+                            <option
+                                v-for='(microphone, index) in microphones'
+                                :key='microphone.deviceId'
+                                :value='microphone.deviceId'
+                            >
                                 {{ microphone.label || `Microphone ${index + 1}` }}
                             </option>
                         </select>
                     </div>
-                    <div v-else class='microphone-one-device'>
+                    <div
+                        v-else
+                        class='microphone-one-device'
+                    >
                         <span>{{ microphoneEnabled ? 'Microphone is on' : 'No microphone is active' }}</span>
-                        <button type='button' class='btn btn-sm btn-outline-secondary' :disabled='microphoneBusy' @click='enableMicrophone'>
+                        <button
+                            type='button'
+                            class='btn btn-sm btn-outline-secondary'
+                            :disabled='microphoneBusy'
+                            @click='enableMicrophone'
+                        >
                             {{ microphoneBusy ? 'Starting…' : 'Resume audio' }}
                         </button>
                     </div>
-                    <p class='details-note'>Keep Chatter in the foreground for dependable phone audio. Browsers may pause microphone or speaker access when a tab is backgrounded.</p>
+                    <p class='details-note'>
+                        Keep Chatter in the foreground for dependable phone audio. Browsers may pause microphone or speaker access when a tab is backgrounded.
+                    </p>
                 </div>
             </details>
 
@@ -258,7 +354,13 @@ onMounted(initializeChatterSession);
                         <div><dt>CloudTAK callsign</dt><dd>{{ callsign }}</dd></div>
                         <div><dt>MeshRelay callsign</dt><dd>{{ activeCallsign }}</dd></div>
                     </dl>
-                    <button type='button' class='btn btn-outline-secondary sign-out-button' @click='clearState'>Sign out</button>
+                    <button
+                        type='button'
+                        class='btn btn-outline-secondary sign-out-button'
+                        @click='clearState'
+                    >
+                        Sign out
+                    </button>
                 </div>
             </details>
         </template>
@@ -272,15 +374,24 @@ onMounted(initializeChatterSession);
                 <span class='settings-state'>{{ pttDockSide === 'left' ? 'Left' : 'Right' }}</span>
             </summary>
             <div class='details-content'>
-                <label for='chatter-ptt-side' class='form-label'>Side when the panel is closed</label>
+                <label
+                    for='chatter-ptt-side'
+                    class='form-label'
+                >
+                    Side when the panel is closed
+                </label>
                 <select
                     id='chatter-ptt-side'
                     :value='pttDockSide'
                     class='form-select chatter-control'
                     @change='changePttDockSide'
                 >
-                    <option value='left'>Left, below the zoom controls</option>
-                    <option value='right'>Right, below the menu button</option>
+                    <option value='left'>
+                        Left, below the zoom controls
+                    </option>
+                    <option value='right'>
+                        Right, below the menu button
+                    </option>
                 </select>
             </div>
         </details>
