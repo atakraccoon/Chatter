@@ -8,7 +8,6 @@ import {
     busy,
     callsign,
     canPushToTalk,
-    canSignIn,
     changeMicrophone,
     channels,
     clearState,
@@ -352,7 +351,9 @@ onMounted(initializeChatterSession);
                         <div>
                             {{ floorStatus }}
                         </div>
-                        <div class='text-muted mt-1'>{{ audioStatus }}</div>
+                        <div class='text-muted mt-1'>
+                            {{ audioStatus }}
+                        </div>
                     </div>
                 </template>
 
