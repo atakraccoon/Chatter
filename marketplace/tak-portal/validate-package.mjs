@@ -19,13 +19,17 @@ assert.ok(entry.exclude.includes('gateway'), 'gateway source must not be copied 
 assert.ok(entry.exclude.includes('marketplace'), 'Marketplace packaging files must not be copied into the CloudTAK plugin lint tree');
 assert.equal(entry.composeFile, 'marketplace/tak-portal/compose.plugin-chatter.yml');
 assert.equal(entry.composeService, 'chatter-gateway');
+assert.deepEqual(entry.sidecars, [{ dir: 'gateway', service: 'chatter-gateway', port: 8782 }]);
 assert.match(compose, /context:\s*\.\/cloudtak-marketplace-plugins\/chatter/u);
 assert.match(compose, /dockerfile:\s*gateway\/Dockerfile/u);
 assert.match(compose, /container_name:\s*cloudtak-plugin-chatter-sidecar/u);
 assert.match(compose, /CLOUDTAK_API_ORIGIN:\s*http:\/\/api:5000/u);
+assert.match(compose, /CHATTER_GATEWAY_PORT:\s*'8782'/u);
+assert.match(compose, /127\.0\.0\.1:8782:8782/u);
 assert.match(compose, /name:\s*chatter-gateway_chatter_gateway_data/u);
 assert.match(entry.additionalActions[0].snippet, /path \/chatter \/chatter\/\*/u);
 assert.match(entry.additionalActions[0].snippet, /reverse_proxy cloudtak-plugin-chatter-sidecar:8782/u);
+assert.match(entry.additionalActions[0].snippet, /handle @cloudtak_chatter/u);
 assert.match(gateway, /isSameCloudTakOrigin/u);
 assert.match(composeDocument, /chatter_gateway_data/u);
 
