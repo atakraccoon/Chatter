@@ -958,7 +958,7 @@ async function openGatewayConnection(
         return;
     }
     socket?.close();
-    const nextSocket: WebSocket;
+    let nextSocket: WebSocket;
     try {
         nextSocket = new WebSocket(gatewayUrl());
         nextSocket.binaryType = 'arraybuffer';
