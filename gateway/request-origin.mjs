@@ -1,5 +1,3 @@
-/* global URL */
-
 /**
  * Check that a browser request came from the CloudTAK origin.
  *

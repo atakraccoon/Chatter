@@ -247,8 +247,7 @@ export class GuestAudioEngine {
         if (!Decoder || !webCodecs.EncodedAudioChunk) return;
         let entry = this.decoders.get(sender);
         if (!entry) {
-            let created: GuestAudioDecoderInstance | undefined;
-            created = new Decoder({
+            const created = new Decoder({
                 output: (frame) => {
                     try {
                         if (this.playbackMuted) return;

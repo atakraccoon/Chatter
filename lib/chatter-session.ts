@@ -79,6 +79,14 @@ function initialPttKeyCode(): string {
     }
 }
 
+function hasControlCharacters(value: string): boolean {
+    for (const character of value) {
+        const codePoint = character.codePointAt(0);
+        if (codePoint !== undefined && (codePoint <= 0x1f || codePoint === 0x7f)) return true;
+    }
+    return false;
+}
+
 export const agency = ref('');
 export const username = ref('');
 export const callsign = ref('');
@@ -913,7 +921,7 @@ export async function signInToGuestEvent(eventId: string, name: string): Promise
         status.value = 'Choose an available guest event.';
         return;
     }
-    if (!cleanName || cleanName.length > 64 || /[\u0000-\u001f\u007f]/u.test(cleanName)) {
+    if (!cleanName || cleanName.length > 64 || hasControlCharacters(cleanName)) {
         status.value = 'Enter a guest name of 1 to 64 characters.';
         return;
     }
@@ -950,7 +958,7 @@ async function openGatewayConnection(
         return;
     }
     socket?.close();
-    const nextSocket: WebSocket;
+    let nextSocket: WebSocket;
     try {
         nextSocket = new WebSocket(gatewayUrl());
         nextSocket.binaryType = 'arraybuffer';
