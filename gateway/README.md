@@ -14,6 +14,7 @@ After the plugin is included in the CloudTAK API build, sign in to CloudTAK with
 - MeshRelay `/enroll` URL if Authentik organization sign-in is enabled.
 - The sign-in options to allow: MeshRelay account, Authentik, and/or guest events.
 - For each guest event, a display name and the complete HTTPS invitation URL from its MeshRelay QR code.
+- The callsign source: each user's CloudTAK callsign or a user-entered value. In user-entered mode, set the label shown in the sign-in form.
 
 The gateway verifies `system_admin` through CloudTAK's `/api/profile` endpoint for every admin read or save. Hiding the settings panel in the UI is not the security boundary. Settings are saved in `/data/chatter-config.json`; guest invitation URLs are bearer links, so the file stays inside the gateway volume with private file permissions.
 
@@ -21,7 +22,7 @@ An operator can choose from the enabled methods:
 
 1. **MeshRelay account:** agency, username, and password are sent over the CloudTAK HTTPS origin to the gateway. The gateway authenticates with MRS1, drops the password, and saves a returned device key in an encrypted, account-bound browser cookie. Eight failed attempts per CloudTAK user are allowed in a ten-minute window before a temporary cooldown. If MeshRelay does not return a device key, the authenticated session is kept in gateway memory for one short handoff and the user will need to sign in again after a disconnect.
 2. **Authentik:** the user is redirected to MeshRelay's OIDC-backed `/enroll` page. Chatter does not collect Authentik credentials. The one-time MeshRelay handoff creates the same encrypted device cookie.
-3. **Guest event:** the user picks an event and enters a name. The gateway connects to that event's MeshRelay `/ws/guest` endpoint and proxies only its authorized channels and floor/audio traffic. MeshRelay remains responsible for event expiry, channel access, and guest rules.
+3. **Guest event:** the user picks an event. The gateway applies the configured callsign policy, then connects to that event's MeshRelay `/ws/guest` endpoint and proxies only its authorized channels and floor/audio traffic. MeshRelay remains responsible for event expiry, channel access, and guest rules.
 
 ## Network requirements
 
@@ -50,5 +51,7 @@ The gateway uses CloudTAK's exact HTTPS `Origin` for state-changing requests and
 The persistent Compose volume stores an AES-256-GCM key and administrator configuration. Browser MeshRelay credentials are encrypted in `HttpOnly`, `Secure`, `SameSite=Strict` cookies whose names are HMAC-bound to the verified CloudTAK username. Saved device cookies also include the configured MeshRelay host, port, and fingerprint; changing any of those invalidates the old binding and requires sign-in again. Keep the gateway volume during updates. Back up the volume securely because it contains the cookie key and guest invitation links.
 
 The gateway does not log request bodies, CloudTAK bearer tokens, MeshRelay passwords, enrollment codes, device keys, or guest invitation tokens. Treat `.env` as private and do not add it to Git.
+
+The gateway sends a WebSocket ping every 25 seconds so idle HTTPS proxies do not close an otherwise healthy browser connection. If the browser or mobile OS suspends the page or network, Chatter retries when the page becomes active or the network returns. Web browsers do not provide a general background-audio guarantee while a phone screen is locked; uninterrupted lock-screen listening requires a supported native audio service.
 
 The container runs as the unprivileged Node user with a read-only root filesystem, all Linux capabilities dropped, and privilege escalation disabled. `/data` is the one persistent writable mount.

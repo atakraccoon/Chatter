@@ -31,11 +31,14 @@ type ChannelOption = {
 };
 
 export type GuestEventOption = { id: string; label: string };
+export type CallsignMode = 'cloudtak' | 'user';
 export type ChatterAdminSettings = {
     meshRelayHost: string;
     meshRelayPort: number;
     meshRelayServerFingerprint: string;
     meshRelayEnrollUrl: string;
+    callsignMode: CallsignMode;
+    callsignPrompt: string;
     methods: { native: boolean; oidc: boolean; guest: boolean };
     guestEvents: Array<{ id?: string; label: string; url: string }>;
 };
@@ -48,6 +51,9 @@ const LEGACY_PTT_DOCK_STORAGE_KEY = 'cloudtak-chatter-ptt-dock-side';
 const PTT_MODE_STORAGE_KEY = 'cloudtak-chatter-ptt-mode';
 const PTT_KEY_CODE_STORAGE_KEY = 'cloudtak-chatter-ptt-key-code';
 const ENROLLMENT_SESSION_STORAGE_KEY = 'cloudtak-chatter-enrollment-attempt';
+const USER_CALLSIGN_STORAGE_KEY = 'cloudtak-chatter-user-callsign';
+
+type SessionResumeIntent = { type: 'connect' } | { type: 'guest-connect'; eventId: string };
 
 function isPttDockPosition(value: string | null): value is PttDockPosition {
     return value === 'top-left' || value === 'top-right' || value === 'bottom-left' || value === 'bottom-right';
@@ -79,6 +85,14 @@ function initialPttKeyCode(): string {
     }
 }
 
+function initialUserCallsign(): string {
+    try {
+        return window.localStorage.getItem(USER_CALLSIGN_STORAGE_KEY) || '';
+    } catch {
+        return '';
+    }
+}
+
 function hasControlCharacters(value: string): boolean {
     for (const character of value) {
         const codePoint = character.codePointAt(0);
@@ -90,6 +104,9 @@ function hasControlCharacters(value: string): boolean {
 export const agency = ref('');
 export const username = ref('');
 export const callsign = ref('');
+export const userCallsign = ref(initialUserCallsign());
+export const callsignMode = ref<CallsignMode>('cloudtak');
+export const callsignPrompt = ref('Callsign');
 export const activeCallsign = ref('');
 export const pttDockPosition = ref<PttDockPosition>(initialPttDockPosition());
 export const pttMode = ref<PttMode>(initialPttMode());
@@ -106,12 +123,13 @@ export const adminSettings = ref<ChatterAdminSettings>({
     meshRelayPort: 5000,
     meshRelayServerFingerprint: '',
     meshRelayEnrollUrl: '',
+    callsignMode: 'cloudtak',
+    callsignPrompt: 'Callsign',
     methods: { native: true, oidc: true, guest: false },
     guestEvents: []
 });
 export const adminSettingsBusy = ref(false);
 export const adminSettingsStatus = ref('');
-export const guestName = ref('');
 export const selectedGuestEventId = ref('');
 export const guestMode = ref(false);
 export const authenticated = ref(false);
@@ -141,6 +159,9 @@ let pttGeneration = 0;
 let reconnectingForCallsignChange = false;
 let channelToRestoreAfterCallsignChange: number | undefined;
 let callsignSentForConnection = '';
+let sessionResumeIntent: SessionResumeIntent | undefined;
+let sessionResumeTimer: number | undefined;
+let sessionResumeAttempt = 0;
 export const canPushToTalk = computed(() => authenticated.value
     && microphoneEnabled.value
     && currentChannel.value !== undefined
@@ -188,6 +209,10 @@ function resetVoiceSessionForIdentityChange(): void {
     finishEnrollmentWait();
     popup?.close();
     reconnectingForCallsignChange = false;
+    sessionResumeIntent = undefined;
+    sessionResumeAttempt = 0;
+    if (sessionResumeTimer !== undefined) window.clearTimeout(sessionResumeTimer);
+    sessionResumeTimer = undefined;
     channelToRestoreAfterCallsignChange = undefined;
     releasePtt();
     audioEngine?.close();
@@ -303,8 +328,10 @@ function noteReceiveActivity(): void {
 export function syncCallsignFromCloudTAK(value: string | undefined): void {
     if (typeof value !== 'string') return;
     const nextCallsign = value.trim();
-    if (callsign.value === nextCallsign && activeCallsign.value === nextCallsign) return;
+    const callsignChanged = callsign.value !== nextCallsign;
     callsign.value = nextCallsign;
+    if (callsignMode.value !== 'cloudtak') return;
+    if (!callsignChanged && (guestMode.value || activeCallsign.value === nextCallsign)) return;
     if (nextCallsign.length > 64) {
         status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
         return;
@@ -320,6 +347,43 @@ export function syncCallsignFromCloudTAK(value: string | undefined): void {
     authenticated.value = false;
     status.value = `Updating MeshRelay callsign to ${nextCallsign}…`;
     socket.close(1000, 'CloudTAK callsign changed');
+}
+
+function configuredCallsign(): string {
+    return (callsignMode.value === 'cloudtak' ? callsign.value : userCallsign.value).trim();
+}
+
+function validateClientCallsign(value: string): boolean {
+    return value.length >= 1 && value.length <= 64 && !hasControlCharacters(value);
+}
+
+export function persistUserCallsign(): void {
+    userCallsign.value = userCallsign.value.trim();
+    if (!validateClientCallsign(userCallsign.value)) {
+        status.value = `Enter a ${callsignPrompt.value.toLowerCase()} of 1 to 64 characters.`;
+        if (authenticated.value) userCallsign.value = activeCallsign.value;
+        return;
+    }
+    try {
+        if (userCallsign.value) window.localStorage.setItem(USER_CALLSIGN_STORAGE_KEY, userCallsign.value);
+        else window.localStorage.removeItem(USER_CALLSIGN_STORAGE_KEY);
+    } catch {
+        status.value = 'The Chatter callsign could not be saved in this browser.';
+        return;
+    }
+    if (callsignMode.value !== 'user' || !authenticated.value || activeCallsign.value === userCallsign.value
+        || socket?.readyState !== WebSocket.OPEN) return;
+    if (!guestMode.value && !deviceAvailable.value) {
+        status.value = 'This MeshRelay account cannot be reconnected automatically. Sign out and sign in again to apply the new callsign.';
+        return;
+    }
+    reconnectingForCallsignChange = true;
+    channelToRestoreAfterCallsignChange = currentChannel.value;
+    releasePtt();
+    busy.value = true;
+    authenticated.value = false;
+    status.value = `Updating MeshRelay callsign to ${userCallsign.value}…`;
+    socket.close(1000, 'User callsign changed');
 }
 
 function gatewayUrl(): string {
@@ -542,7 +606,7 @@ function handleFloorMessage(reply: GatewayMessage): boolean {
     return true;
 }
 
-function handleGatewayMessage(event: MessageEvent): void {
+function handleGatewayMessage(event: MessageEvent, resumeIntent?: SessionResumeIntent, autoResumeAttempt = false): void {
     if (typeof event.data !== 'string') {
         if (event.data instanceof ArrayBuffer) {
             if (guestMode.value) guestAudioEngine?.receiveGuestPacket(event.data, currentChannel.value, activeCallsign.value);
@@ -568,13 +632,15 @@ function handleGatewayMessage(event: MessageEvent): void {
 
     if (handleFloorMessage(reply)) return;
     if (reply.type === 'authenticated') {
+        sessionResumeIntent = resumeIntent;
+        sessionResumeAttempt = 0;
         authenticated.value = true;
         guestMode.value = reply.guest === true;
         busy.value = false;
         agency.value = reply.agency || agency.value;
         username.value = reply.username || username.value;
         activeCallsign.value = reply.callsign || username.value.trim();
-        if (!guestMode.value && callsignSentForConnection !== callsign.value.trim()) {
+        if (!guestMode.value && callsignSentForConnection !== configuredCallsign()) {
             syncCallsignFromCloudTAK(callsign.value);
             return;
         }
@@ -607,6 +673,7 @@ function handleGatewayMessage(event: MessageEvent): void {
         selectedChannel.value = currentChannel.value === undefined ? '' : String(currentChannel.value);
         status.value = reply.message || 'MeshRelay could not change channels.';
     } else if (reply.type === 'callsign-error') {
+        sessionResumeIntent = undefined;
         authenticated.value = false;
         busy.value = false;
         channels.value = [];
@@ -627,6 +694,7 @@ function handleGatewayMessage(event: MessageEvent): void {
         status.value = reply.message || 'The MeshRelay session disconnected. Sign in again.';
         socket?.close();
     } else if (reply.type === 'login-error') {
+        sessionResumeIntent = undefined;
         const wasGuestSession = guestMode.value;
         authenticated.value = false;
         busy.value = false;
@@ -636,7 +704,7 @@ function handleGatewayMessage(event: MessageEvent): void {
         pendingChannel.value = undefined;
         guestMode.value = false;
         status.value = reply.message || 'MeshRelay sign-in failed.';
-        if (!reply.cloudTakSessionError && !wasGuestSession) {
+        if (!autoResumeAttempt && !reply.cloudTakSessionError && !wasGuestSession) {
             deviceAvailable.value = false;
             void authenticatedGatewayFetch('/chatter/device/logout', { method: 'POST' }).catch(() => {});
         }
@@ -652,6 +720,8 @@ async function loadGatewayConfig(): Promise<void> {
         if (!response.ok) throw new Error(await gatewayErrorMessage(response, 'Chatter gateway configuration is unavailable.'));
         const config = await response.json() as {
             meshRelayEnrollUrl?: string;
+            callsignMode?: CallsignMode;
+            callsignPrompt?: string;
             methods?: { native?: boolean; oidc?: boolean; guest?: boolean };
             guestEvents?: GuestEventOption[];
             systemAdmin?: boolean;
@@ -661,6 +731,10 @@ async function loadGatewayConfig(): Promise<void> {
             username?: string;
         };
         if (generation !== configLoadGeneration) return;
+        callsignMode.value = config.callsignMode === 'user' ? 'user' : 'cloudtak';
+        callsignPrompt.value = typeof config.callsignPrompt === 'string' && config.callsignPrompt.trim()
+            ? config.callsignPrompt.trim()
+            : 'Callsign';
         enrollmentUrl.value = typeof config.meshRelayEnrollUrl === 'string' ? config.meshRelayEnrollUrl : '';
         signInMethods.value = {
             native: config.methods?.native === true,
@@ -706,6 +780,8 @@ async function loadAdminSettings(generation: number): Promise<void> {
         meshRelayPort: Number(config.meshRelayPort) || 5000,
         meshRelayServerFingerprint: config.meshRelayServerFingerprint || '',
         meshRelayEnrollUrl: config.meshRelayEnrollUrl || '',
+        callsignMode: config.callsignMode === 'user' ? 'user' : 'cloudtak',
+        callsignPrompt: typeof config.callsignPrompt === 'string' ? config.callsignPrompt : 'Callsign',
         methods: {
             native: config.methods?.native === true,
             oidc: config.methods?.oidc === true,
@@ -886,10 +962,14 @@ export async function signInWithMeshRelay(agencyInput: string, usernameInput: st
         status.value = 'Enter your MeshRelay agency, username, and password.';
         return;
     }
-    if (callsign.value.trim().length > 64) {
-        status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
+    const signInCallsign = configuredCallsign();
+    if (!validateClientCallsign(signInCallsign)) {
+        status.value = callsignMode.value === 'cloudtak'
+            ? 'Set a CloudTAK callsign in CloudTAK Settings before connecting Chatter.'
+            : `Enter a ${callsignPrompt.value.toLowerCase()} of 1 to 64 characters.`;
         return;
     }
+    if (callsignMode.value === 'user') persistUserCallsign();
     busy.value = true;
     status.value = 'Checking your MeshRelay account…';
     try {
@@ -916,17 +996,22 @@ export async function signInWithMeshRelay(agencyInput: string, usernameInput: st
 export async function signInToGuestEvent(eventId: string, name: string): Promise<void> {
     if (!canSignIn.value || !signInMethods.value.guest) return;
     const event = guestEvents.value.find((item) => item.id === eventId);
-    const cleanName = name.trim();
+    const cleanName = callsignMode.value === 'cloudtak' ? configuredCallsign() : name.trim();
     if (!event) {
         status.value = 'Choose an available guest event.';
         return;
     }
     if (!cleanName || cleanName.length > 64 || hasControlCharacters(cleanName)) {
-        status.value = 'Enter a guest name of 1 to 64 characters.';
+        status.value = callsignMode.value === 'cloudtak'
+            ? 'Set a CloudTAK callsign in CloudTAK Settings before joining a guest event.'
+            : `Enter a ${callsignPrompt.value.toLowerCase()} of 1 to 64 characters.`;
         return;
     }
+    if (callsignMode.value === 'user') {
+        userCallsign.value = cleanName;
+        persistUserCallsign();
+    }
     selectedGuestEventId.value = eventId;
-    guestName.value = cleanName;
     guestMode.value = true;
     activeCallsign.value = cleanName;
     callsignSentForConnection = cleanName;
@@ -937,7 +1022,8 @@ async function openGatewayConnection(
     connectionType: 'connect' | 'guest-connect',
     signInCallsign: string,
     extra: Record<string, string>,
-    connectingMessage: string
+    connectingMessage: string,
+    autoResumeAttempt = false
 ): Promise<void> {
     busy.value = true;
     authenticated.value = false;
@@ -949,6 +1035,7 @@ async function openGatewayConnection(
         cloudTakToken = await readCloudTAKToken();
     } catch (error) {
         busy.value = false;
+        if (autoResumeAttempt) sessionResumeIntent = undefined;
         status.value = error instanceof Error ? error.message : 'Sign in to CloudTAK before connecting Chatter.';
         return;
     }
@@ -966,6 +1053,7 @@ async function openGatewayConnection(
     } catch {
         busy.value = false;
         status.value = 'Could not open the Chatter voice connection.';
+        if (autoResumeAttempt) scheduleSessionResume();
         return;
     }
 
@@ -984,7 +1072,22 @@ async function openGatewayConnection(
         cloudTakToken = '';
         nativeSessionId = undefined;
     }, { once: true });
-    nextSocket.addEventListener('message', handleGatewayMessage);
+    let connectionWasEstablished = false;
+    const resumeIntent: SessionResumeIntent = connectionType === 'guest-connect'
+        ? { type: 'guest-connect', eventId: extra.eventId || '' }
+        : { type: 'connect' };
+    nextSocket.addEventListener('message', (event: MessageEvent) => {
+        if (socket !== nextSocket) return;
+        if (typeof event.data === 'string') {
+            try {
+                const reply = JSON.parse(event.data) as GatewayMessage;
+                if (reply.type === 'authenticated') connectionWasEstablished = true;
+            } catch {
+                // The normal message handler reports malformed gateway responses.
+            }
+        }
+        handleGatewayMessage(event, resumeIntent, autoResumeAttempt);
+    });
     nextSocket.addEventListener('error', () => {
         if (socket !== nextSocket) return;
         if (!authenticated.value) {
@@ -1004,18 +1107,31 @@ async function openGatewayConnection(
             pendingChannel.value = undefined;
             busy.value = false;
             window.setTimeout(() => {
-                if (deviceAvailable.value && !authenticated.value) void connectToMeshRelay();
+                if (sessionResumeIntent?.type === 'guest-connect') scheduleSessionResume();
+                else if (deviceAvailable.value && !authenticated.value) void connectToMeshRelay();
             }, 0);
             return;
         }
         busy.value = false;
+        setFloorInactive();
+        if ((connectionWasEstablished || autoResumeAttempt) && sessionResumeIntent) {
+            authenticated.value = false;
+            channels.value = [];
+            currentChannel.value = undefined;
+            selectedChannel.value = '';
+            pendingChannel.value = undefined;
+            activeCallsign.value = '';
+            guestMode.value = false;
+            status.value = 'Voice connection paused. Chatter will reconnect when the browser is active and the network is available.';
+            scheduleSessionResume();
+            return;
+        }
         audioEngine?.close();
         guestAudioEngine?.close();
         audioEngine = undefined;
         guestAudioEngine = undefined;
         microphoneEnabled.value = false;
         microphones.value = [];
-        setFloorInactive();
         if (!authenticated.value && connectionType === 'connect' && status.value === connectingMessage) {
             deviceAvailable.value = false;
             void authenticatedGatewayFetch('/chatter/device/logout', { method: 'POST' }).catch(() => {});
@@ -1033,15 +1149,54 @@ async function openGatewayConnection(
     });
 }
 
-export async function connectToMeshRelay(): Promise<void> {
+export async function connectToMeshRelay(autoResumeAttempt = false): Promise<void> {
     if ((!deviceAvailable.value && !nativeSessionId) || busy.value || authenticated.value) return;
-    if (callsign.value.trim().length > 64) {
-        status.value = 'Your CloudTAK callsign is longer than MeshRelay allows. Shorten it in CloudTAK Settings.';
+    const signInCallsign = configuredCallsign();
+    if (!validateClientCallsign(signInCallsign)) {
+        status.value = callsignMode.value === 'cloudtak'
+            ? 'Set a CloudTAK callsign in CloudTAK Settings before connecting Chatter.'
+            : `Enter a ${callsignPrompt.value.toLowerCase()} of 1 to 64 characters.`;
         return;
     }
     guestMode.value = false;
-    callsignSentForConnection = callsign.value.trim();
-    await openGatewayConnection('connect', callsignSentForConnection, nativeSessionId ? { nativeSessionId } : {}, 'Checking your CloudTAK session and saved MeshRelay device…');
+    callsignSentForConnection = signInCallsign;
+    if (callsignMode.value === 'user') persistUserCallsign();
+    await openGatewayConnection(
+        'connect',
+        callsignSentForConnection,
+        nativeSessionId ? { nativeSessionId } : {},
+        autoResumeAttempt ? 'Restoring your MeshRelay voice connection…' : 'Checking your CloudTAK session and saved MeshRelay device…',
+        autoResumeAttempt
+    );
+}
+
+function scheduleSessionResume(): void {
+    const resumeIntent = sessionResumeIntent;
+    if (!resumeIntent || document.hidden || authenticated.value || busy.value || sessionResumeTimer !== undefined) return;
+    const delay = Math.min(1000 * (2 ** Math.min(sessionResumeAttempt, 5)), 30000);
+    sessionResumeAttempt += 1;
+    sessionResumeTimer = window.setTimeout(() => {
+        sessionResumeTimer = undefined;
+        if (sessionResumeIntent !== resumeIntent || document.hidden || authenticated.value || busy.value) return;
+        if (resumeIntent.type === 'connect') {
+            if (deviceAvailable.value) void connectToMeshRelay(true);
+            return;
+        }
+        const event = guestEvents.value.find((item) => item.id === resumeIntent.eventId);
+        if (!event) {
+            sessionResumeIntent = undefined;
+            status.value = 'The guest event is no longer configured. Ask your CloudTAK administrator for an updated event link.';
+            return;
+        }
+        const signInCallsign = configuredCallsign();
+        if (!validateClientCallsign(signInCallsign)) {
+            sessionResumeIntent = undefined;
+            status.value = 'Set a valid Chatter callsign before reconnecting.';
+            return;
+        }
+        callsignSentForConnection = signInCallsign;
+        void openGatewayConnection('guest-connect', signInCallsign, { eventId: event.id }, `Reconnecting to ${event.label}…`, true);
+    }, delay);
 }
 
 export function clearState(): void {
@@ -1050,6 +1205,10 @@ export function clearState(): void {
     finishEnrollmentWait();
     popup?.close();
     reconnectingForCallsignChange = false;
+    sessionResumeIntent = undefined;
+    sessionResumeAttempt = 0;
+    if (sessionResumeTimer !== undefined) window.clearTimeout(sessionResumeTimer);
+    sessionResumeTimer = undefined;
     configLoadGeneration += 1;
     channelToRestoreAfterCallsignChange = undefined;
     audioEngine?.close();
@@ -1098,6 +1257,11 @@ function onVisibilityChange(): void {
         void audioEngine?.resume().catch(() => {});
         void guestAudioEngine?.resume().catch(() => {});
     }
+    if (!document.hidden) scheduleSessionResume();
+}
+
+function onPageResume(): void {
+    if (!document.hidden) scheduleSessionResume();
 }
 
 function onWindowBlur(): void {
@@ -1111,6 +1275,8 @@ export function initializeChatterSession(): void {
     pageVisible.value = !document.hidden;
     if (!listenersRegistered) {
         document.addEventListener('visibilitychange', onVisibilityChange);
+        window.addEventListener('pageshow', onPageResume);
+        window.addEventListener('online', onPageResume);
         window.addEventListener('blur', onWindowBlur);
         navigator.mediaDevices?.addEventListener?.('devicechange', refreshMicrophones);
         listenersRegistered = true;
@@ -1123,9 +1289,15 @@ export function initializeChatterSession(): void {
 
 export function shutdownChatterSession(): void {
     reconnectingForCallsignChange = false;
+    sessionResumeIntent = undefined;
+    sessionResumeAttempt = 0;
+    if (sessionResumeTimer !== undefined) window.clearTimeout(sessionResumeTimer);
+    sessionResumeTimer = undefined;
     channelToRestoreAfterCallsignChange = undefined;
     if (listenersRegistered) {
         document.removeEventListener('visibilitychange', onVisibilityChange);
+        window.removeEventListener('pageshow', onPageResume);
+        window.removeEventListener('online', onPageResume);
         window.removeEventListener('blur', onWindowBlur);
         navigator.mediaDevices?.removeEventListener?.('devicechange', refreshMicrophones);
         listenersRegistered = false;

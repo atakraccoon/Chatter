@@ -166,7 +166,6 @@ export default class CloudTAKVoicePlugin implements PluginInstance {
                 if (receivingAudio.value) return 'var(--tblr-success, #2fb344)';
                 return 'var(--tblr-primary, #206bc4)';
             },
-            visible: () => this.api.router.currentRoute.value.name !== ROUTE_NAME,
             onClick: () => {
                 if (this.ignoreMapPttClick) {
                     this.ignoreMapPttClick = false;

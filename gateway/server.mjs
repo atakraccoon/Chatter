@@ -101,6 +101,13 @@ function normalizedMeshRelayHost(value) {
     }
 }
 
+function normalizedCallsignPrompt(value) {
+    const prompt = typeof value === 'string' ? value.trim() : '';
+    if (!prompt) return 'Callsign';
+    if (prompt.length > 48 || hasControlCharacters(prompt)) return 'Callsign';
+    return prompt;
+}
+
 function normalizedGuestEvent(value) {
     if (!value || typeof value !== 'object') return undefined;
     const label = typeof value.label === 'string' ? value.label.trim() : '';
@@ -146,6 +153,8 @@ function initialConfig() {
         meshRelayPort: Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 5000,
         meshRelayServerFingerprint: fingerprint,
         meshRelayEnrollUrl: enrollUrl,
+        callsignMode: process.env.CHATTER_CALLSIGN_MODE === 'user' ? 'user' : 'cloudtak',
+        callsignPrompt: normalizedCallsignPrompt(process.env.CHATTER_CALLSIGN_PROMPT),
         methods: {
             native: process.env.CHATTER_ENABLE_NATIVE_LOGIN !== 'false',
             oidc: process.env.CHATTER_ENABLE_OIDC !== 'false',
@@ -169,6 +178,8 @@ function validRuntimeConfig(value) {
             ? value.meshRelayServerFingerprint.toLowerCase()
             : '',
         meshRelayEnrollUrl: normalizedEnrollUrl(value.meshRelayEnrollUrl || ''),
+        callsignMode: value.callsignMode === 'user' ? 'user' : 'cloudtak',
+        callsignPrompt: normalizedCallsignPrompt(value.callsignPrompt),
         methods: {
             native: value.methods?.native === true,
             oidc: value.methods?.oidc === true,
@@ -452,11 +463,34 @@ async function verifyCloudTakSession(token) {
     if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || hasControlCharacters(cloudTakUsername)) {
         throw new CloudTakSessionError(401, 'CloudTAK did not return an active user identity. Sign in again.');
     }
+    const rawCallsign = typeof profile?.tak_callsign === 'string'
+        ? profile.tak_callsign
+        : typeof profile?.callsign === 'string' ? profile.callsign : '';
+    const cloudTakCallsign = rawCallsign.trim();
     return {
         cloudTakUsername,
+        cloudTakCallsign: cloudTakCallsign.length <= 64 && !hasControlCharacters(cloudTakCallsign) ? cloudTakCallsign : '',
         systemAdmin: profile?.system_admin === true || profile?.system_admin === 1 || profile?.system_admin === 'true'
             || profile?.isSystemAdmin === true || profile?.is_system_admin === true
     };
+}
+
+function resolveSessionCallsign(cloudTakUser, enteredCallsign) {
+    const selectedCallsign = runtimeConfig.callsignMode === 'cloudtak'
+        ? cloudTakUser.cloudTakCallsign
+        : enteredCallsign;
+    if (!selectedCallsign) {
+        throw new Error(runtimeConfig.callsignMode === 'cloudtak'
+            ? 'Set a CloudTAK callsign in CloudTAK Settings before connecting to MeshRelay.'
+            : `Enter a ${runtimeConfig.callsignPrompt.toLowerCase()} before connecting to MeshRelay.`);
+    }
+    try {
+        return validateCallsign(selectedCallsign);
+    } catch {
+        throw new Error(runtimeConfig.callsignMode === 'cloudtak'
+            ? 'The CloudTAK callsign is invalid for MeshRelay. Update it in CloudTAK Settings.'
+            : `The ${runtimeConfig.callsignPrompt.toLowerCase()} is invalid for MeshRelay.`);
+    }
 }
 
 function cloudTakTokenFromRequest(request) {
@@ -499,6 +533,8 @@ function publicConfig(savedDevice, legacyDeviceNeedsReenrollment, systemAdmin) {
     return {
         configured: meshRelayConfigured(),
         methods: enabledMethods(),
+        callsignMode: runtimeConfig.callsignMode,
+        callsignPrompt: runtimeConfig.callsignPrompt,
         meshRelayEnrollUrl: enabledMethods().oidc ? runtimeConfig.meshRelayEnrollUrl : '',
         guestEvents: enabledMethods().guest
             ? runtimeConfig.guestEvents.map(({ id, label }) => ({ id, label }))
@@ -517,6 +553,8 @@ function adminConfigPayload() {
         meshRelayPort: runtimeConfig.meshRelayPort,
         meshRelayServerFingerprint: runtimeConfig.meshRelayServerFingerprint,
         meshRelayEnrollUrl: runtimeConfig.meshRelayEnrollUrl,
+        callsignMode: runtimeConfig.callsignMode,
+        callsignPrompt: runtimeConfig.callsignPrompt,
         methods: { ...runtimeConfig.methods },
         guestEvents: runtimeConfig.guestEvents.map((event) => ({ ...event }))
     };
@@ -570,12 +608,27 @@ function parseAdminConfig(body) {
         oidc: body?.methods?.oidc === true,
         guest: body?.methods?.guest === true && guestEvents.length > 0
     };
+    const callsignMode = body?.callsignMode === 'user' ? 'user' : body?.callsignMode === 'cloudtak' || body?.callsignMode === undefined ? 'cloudtak' : '';
+    if (!callsignMode) throw new Error('Choose whether Chatter uses the CloudTAK callsign or a user-entered callsign.');
+    const callsignPrompt = typeof body?.callsignPrompt === 'string' ? body.callsignPrompt.trim() : '';
+    if (callsignPrompt.length > 48 || hasControlCharacters(callsignPrompt)) {
+        throw new Error('The callsign prompt must be 48 characters or fewer and contain no line breaks or control characters.');
+    }
     if (!host && meshRelayEnrollUrl) host = normalizedMeshRelayHost(new URL(meshRelayEnrollUrl).hostname);
     if ((methods.native || methods.oidc) && (!host || !rawFingerprint)) {
         throw new Error('Add the MeshRelay UDP host and its pinned fingerprint before enabling account sign-in.');
     }
     if (methods.oidc && !meshRelayEnrollUrl) throw new Error('Add the MeshRelay /enroll URL before enabling organization sign-in.');
-    return { meshRelayHost: host, meshRelayPort, meshRelayServerFingerprint: rawFingerprint, meshRelayEnrollUrl, methods, guestEvents };
+    return {
+        meshRelayHost: host,
+        meshRelayPort,
+        meshRelayServerFingerprint: rawFingerprint,
+        meshRelayEnrollUrl,
+        callsignMode,
+        callsignPrompt: normalizedCallsignPrompt(callsignPrompt),
+        methods,
+        guestEvents
+    };
 }
 
 const http = createServer((request, response) => {
@@ -978,6 +1031,19 @@ webSockets.on('connection', (webSocket, request) => {
     let floorGranted = false;
     const observedPacketTypes = new Set();
     let inboundAudioSummaryLogged = false;
+    let browserPongReceived = true;
+    const browserHeartbeatTimer = setInterval(() => {
+        if (webSocket.readyState !== WebSocket.OPEN) return;
+        if (!browserPongReceived) {
+            webSocket.terminate();
+            return;
+        }
+        browserPongReceived = false;
+        webSocket.ping();
+    }, 25000);
+    webSocket.on('pong', () => {
+        browserPongReceived = true;
+    });
     const timer = setTimeout(() => {
         if (!handled) webSocket.close(1008, 'Send a sign-in request first');
     }, 10000);
@@ -1340,7 +1406,7 @@ webSockets.on('connection', (webSocket, request) => {
                 if (!enabledMethods().guest) throw new Error('Guest event sign-in is not enabled by your CloudTAK administrator.');
                 const guestEvent = runtimeConfig.guestEvents.find((event) => event.id === connection.eventId);
                 if (!guestEvent) throw new Error('That MeshRelay guest event is no longer available. Ask your administrator to check the Chatter event list.');
-                sessionCallsign = validateCallsign(enteredCallsign);
+                sessionCallsign = resolveSessionCallsign(cloudTakUser, enteredCallsign);
                 startGuestSession(guestEvent, sessionCallsign);
                 webSocket.on('message', handleClientMessage);
                 return;
@@ -1368,7 +1434,7 @@ webSockets.on('connection', (webSocket, request) => {
                 throw new Error('Chatter MeshRelay settings changed during sign-in. Enter your credentials again.');
             }
             if (!enabledMethods()[authMethod]) throw new Error('This MeshRelay sign-in method has been disabled by your CloudTAK administrator. Sign in using an enabled option.');
-            sessionCallsign = validateCallsign(enteredCallsign || username);
+            sessionCallsign = resolveSessionCallsign(cloudTakUser, enteredCallsign);
             result = existingSession
                 ? { authenticated: true, message: 'MeshRelay account verified.', session: existingSession.session }
                 : await authenticate({
@@ -1552,10 +1618,12 @@ webSockets.on('connection', (webSocket, request) => {
     });
 
     webSocket.on('close', () => {
+        clearInterval(browserHeartbeatTimer);
         clearTimeout(timer);
         stopSession();
     });
     webSocket.on('error', () => {
+        clearInterval(browserHeartbeatTimer);
         clearTimeout(timer);
         stopSession();
     });

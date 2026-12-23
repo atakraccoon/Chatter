@@ -11,6 +11,8 @@ import {
     audioStatus,
     busy,
     callsign,
+    callsignMode,
+    callsignPrompt,
     canPushToTalk,
     changeMicrophone,
     channels,
@@ -40,7 +42,6 @@ import {
     selectedMicrophone,
     selectedGuestEventId,
     guestEvents,
-    guestName,
     signInMethods,
     signInToGuestEvent,
     signInWithMeshRelay,
@@ -53,6 +54,8 @@ import {
     setPttDockPosition,
     setPttKeyCode,
     setPttMode,
+    userCallsign,
+    persistUserCallsign,
     switchChannel,
     username
 } from './chatter-session.js';
@@ -166,7 +169,7 @@ async function submitNativeSignIn(): Promise<void> {
 }
 
 function submitGuestSignIn(): void {
-    void signInToGuestEvent(selectedGuestEventId.value, guestName.value);
+    void signInToGuestEvent(selectedGuestEventId.value, userCallsign.value);
 }
 
 onMounted(() => {
@@ -233,6 +236,30 @@ onMounted(() => {
                     <p class='signin-description'>
                         Choose an account sign-in or join a guest event configured by your CloudTAK administrator.
                     </p>
+
+                    <div
+                        v-if='callsignMode === "user"'
+                        class='signin-call-sign'
+                    >
+                        <label
+                            for='chatter-user-callsign'
+                            class='form-label'
+                        >
+                            {{ callsignPrompt }}
+                        </label>
+                        <input
+                            id='chatter-user-callsign'
+                            v-model='userCallsign'
+                            class='form-control chatter-control'
+                            autocomplete='nickname'
+                            maxlength='64'
+                            :disabled='busy'
+                            @change='persistUserCallsign'
+                        >
+                        <p class='form-hint'>
+                            MeshRelay will use this name on the voice channel. It is saved only in this browser.
+                        </p>
+                    </div>
 
                     <div class='signin-form'>
                         <button
@@ -352,24 +379,10 @@ onMounted(() => {
                                     {{ event.label }}
                                 </option>
                             </select>
-                            <label
-                                for='chatter-guest-name'
-                                class='form-label'
-                            >
-                                Name shown to the event
-                            </label>
-                            <input
-                                id='chatter-guest-name'
-                                v-model='guestName'
-                                class='form-control chatter-control'
-                                autocomplete='name'
-                                maxlength='64'
-                                :disabled='busy'
-                            >
                             <button
                                 type='button'
                                 class='btn btn-primary chatter-action-button'
-                                :disabled='busy || !selectedGuestEventId || !guestName.trim()'
+                                :disabled='busy || !selectedGuestEventId || (callsignMode === "user" && !userCallsign.trim()) || (callsignMode === "cloudtak" && !callsign.trim())'
                                 @click='submitGuestSignIn'
                             >
                                 {{ busy ? 'Joining event…' : 'Join as guest' }}
@@ -479,6 +492,9 @@ onMounted(() => {
                             </p>
                         </div>
                     </template>
+                    <p class='voice-background-note'>
+                        If your mobile browser pauses voice while the screen is off, Chatter reconnects when you return to CloudTAK. Background audio availability depends on the browser and device.
+                    </p>
                 </section>
 
                 <section
@@ -574,7 +590,7 @@ onMounted(() => {
                             </button>
                         </div>
                         <p class='details-note'>
-                            Keep Chatter in the foreground for dependable phone audio. Browsers may pause microphone or speaker access when a tab is backgrounded.
+                            Chatter keeps the voice connection active and retries after a background suspension. Mobile browsers can still pause audio or networking while the screen is locked.
                         </p>
                     </div>
                 </details>
@@ -588,6 +604,28 @@ onMounted(() => {
                         <span class='settings-state'>Details</span>
                     </summary>
                     <div class='details-content'>
+                        <div
+                            v-if='callsignMode === "user"'
+                            class='account-callsign-edit'
+                        >
+                            <label
+                                for='chatter-account-callsign'
+                                class='form-label'
+                            >
+                                {{ callsignPrompt }}
+                            </label>
+                            <input
+                                id='chatter-account-callsign'
+                                v-model='userCallsign'
+                                class='form-control chatter-control'
+                                maxlength='64'
+                                :disabled='busy'
+                                @change='persistUserCallsign'
+                            >
+                            <p class='form-hint'>
+                                Saving reconnects Chatter with the new voice callsign.
+                            </p>
+                        </div>
                         <dl class='account-summary'>
                             <div><dt>Agency</dt><dd>{{ agency }}</dd></div>
                             <div><dt>Username</dt><dd>{{ username }}</dd></div>
@@ -679,6 +717,48 @@ onMounted(() => {
                         autocomplete='url'
                         :disabled='adminSettingsBusy'
                     >
+
+                    <fieldset class='admin-callsign-settings'>
+                        <legend>Voice callsign</legend>
+                        <label
+                            for='chatter-callsign-mode'
+                            class='form-label'
+                        >
+                            Callsign source
+                        </label>
+                        <select
+                            id='chatter-callsign-mode'
+                            v-model='adminSettings.callsignMode'
+                            class='form-select chatter-control'
+                            :disabled='adminSettingsBusy'
+                        >
+                            <option value='cloudtak'>
+                                Use each user's CloudTAK callsign
+                            </option>
+                            <option value='user'>
+                                Let each user enter a callsign
+                            </option>
+                        </select>
+                        <template v-if='adminSettings.callsignMode === "user"'>
+                            <label
+                                for='chatter-callsign-prompt'
+                                class='form-label'
+                            >
+                                Prompt shown to users
+                            </label>
+                            <input
+                                id='chatter-callsign-prompt'
+                                v-model='adminSettings.callsignPrompt'
+                                class='form-control chatter-control'
+                                maxlength='48'
+                                placeholder='Callsign'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <p class='form-hint'>
+                                Users enter this value before signing in. MeshRelay uses it as their channel name.
+                            </p>
+                        </template>
+                    </fieldset>
 
                     <fieldset class='admin-methods'>
                         <legend>Allow these sign-in options</legend>
@@ -1006,6 +1086,18 @@ onMounted(() => {
     gap: 1rem;
 }
 
+.signin-call-sign {
+    display: grid;
+    gap: 0.4rem;
+    margin-bottom: 0.9rem;
+}
+
+.account-callsign-edit {
+    display: grid;
+    gap: 0.4rem;
+    margin-bottom: 0.9rem;
+}
+
 .signin-method {
     display: grid;
     gap: 0.55rem;
@@ -1048,6 +1140,23 @@ onMounted(() => {
     padding: 0.75rem;
     border: 1px solid var(--tblr-border-color, #dce1e7);
     border-radius: 0.7rem;
+}
+
+.admin-callsign-settings {
+    display: grid;
+    gap: 0.55rem;
+    margin: 0.4rem 0;
+    padding: 0.75rem;
+    border: 1px solid var(--tblr-border-color, #dce1e7);
+    border-radius: 0.7rem;
+}
+
+.admin-callsign-settings legend {
+    float: none;
+    width: auto;
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
 }
 
 .admin-methods legend {
@@ -1226,6 +1335,12 @@ onMounted(() => {
 .voice-half-duplex-note {
     color: var(--tblr-secondary-color, #667085);
     font-size: 0.77rem;
+}
+
+.voice-background-note {
+    color: var(--tblr-secondary-color, #667085);
+    font-size: 0.8rem;
+    line-height: 1.4;
 }
 
 .microphone-enable {

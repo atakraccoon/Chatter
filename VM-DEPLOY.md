@@ -113,6 +113,8 @@ Set the MeshRelay server host, UDP port (normally `5000`), and exact 64-hex-char
 
 For guest events, add a display name and paste the complete HTTPS invite URL from that MeshRelay event's guest QR. The gateway stores it privately and users see only its label. MeshRelay continues to enforce event expiry, permitted channels, and guest restrictions.
 
+Choose whether Chatter uses each user's CloudTAK callsign or asks users to enter one. In user-entered mode, set the prompt label shown above the sign-in methods. CloudTAK callsigns are read from the verified CloudTAK profile; user-entered callsigns are stored in that browser's local storage.
+
 For MeshRelay account and Authentik sign-in, the gateway host must be able to reach the configured MeshRelay UDP address. Authentik's option also requires the Chatter handoff patch on MeshRelay; follow [`meshrelay/README.md`](meshrelay/README.md) once for a new MeshRelay server. Guest events require the gateway host to reach the MeshRelay event URL over WSS.
 
 ## 6. Dev-test all sign-in paths
@@ -121,9 +123,11 @@ Use test accounts and a disposable guest event:
 
 1. **MeshRelay account:** enter agency, username, and password. Confirm the account connects and the password field clears. Sign out, reload Chatter, and confirm whether the saved device reconnects.
 2. **Authentik:** choose **Sign in with Authentik**, complete MeshRelay's OIDC `/enroll` flow, then select **Continue to Chatter**. Confirm the authorized agency channels appear.
-3. **Guest:** select the configured event and enter a test name. Confirm only event channels appear, switch one, then test incoming and outgoing audio.
+3. **Guest:** select the configured event. Confirm only event channels appear, switch one, then test incoming and outgoing audio under the selected callsign policy.
 4. Test receiving and transmitting with different callsigns. Confirm your own voice is not played back, the floor state updates, and PTT releases on pointer-up, blur, and tab hide.
 5. Sign in as a regular CloudTAK user and verify the administrator settings section and `/chatter/admin/config` API are denied.
+6. If using user-entered callsigns, change the callsign while connected and confirm Chatter reconnects with it without signing out.
+7. Start listening, background CloudTAK, and wait several minutes. When the browser permits background WebSockets/audio, listening should continue; after a browser or network suspension, bring CloudTAK forward and confirm Chatter reconnects without another sign-in.
 
 Inspect service health and logs if a path fails:
 

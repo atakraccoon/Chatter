@@ -10,7 +10,7 @@ The CloudTAK system administrator configures Chatter inside its panel. Operators
 | --- | --- |
 | MeshRelay agency, username, and password | Gateway verifies the MeshRelay account over MRS1 and discards the password after login. |
 | Authentik organization sign-in | Browser opens MeshRelay's `/enroll` flow; Authentik credentials stay on the identity provider page. A one-time code links the MeshRelay device to the CloudTAK account. |
-| Guest event | Operator chooses an admin-configured guest event and enters a display name. MeshRelay controls the event's available channels and guest rules. |
+| Guest event | Operator chooses an admin-configured guest event. Chatter uses the server's selected callsign policy. MeshRelay controls the event's available channels and guest rules. |
 
 Account device credentials are saved in encrypted per-CloudTAK-user browser cookies. The gateway stores administrator settings and its cookie-encryption key in a persistent Docker volume. Guest invitation URLs are bearer links and stay in that gateway volume; the public Chatter config returns only event IDs and labels.
 
@@ -28,17 +28,19 @@ The linked TAK Portal repository is maintained separately and currently is not w
 2. Start the gateway from `gateway/compose.yaml` and route all `/chatter` and `/chatter/*` requests, including `/chatter/ws`, to its loopback port while preserving the path.
 3. Sign in to CloudTAK as a system administrator and open **Chatter → Administrator → Chatter sign-in setup**.
 4. Set the MeshRelay host, UDP port, and pinned server fingerprint. Add the `/enroll` URL for Authentik sign-in and MeshRelay guest invite URLs for any guest events. Enable the intended methods and save.
-5. Test each enabled path with a dev account and a test guest event.
+5. Choose whether Chatter uses each user's CloudTAK callsign or asks them for a callsign, and set the prompt shown in the latter mode.
+6. Test each enabled path with a dev account and a test guest event.
 
 See [`gateway/README.md`](gateway/README.md) for routing, storage, and network requirements. See [`VM-DEPLOY.md`](VM-DEPLOY.md) for the standalone VM workflow and [`BUILD.md`](BUILD.md) for CloudTAK build and Marketplace details.
 
 ## Current voice behavior
 
 - Authenticated MeshRelay accounts see their agency channels and can switch channels.
-- CloudTAK callsign sync, microphone selection, receive playback, and hold or tap-to-toggle PTT share the same voice session.
+- Administrators can use CloudTAK callsigns or let users enter a callsign with an administrator-defined prompt.
+- Microphone selection, receive playback, and hold or tap-to-toggle PTT share the same voice session.
 - Guest event audio uses MeshRelay's web guest Opus protocol through the gateway proxy.
 - The floating PTT can be assigned to any screen corner and supports a configurable keyboard key on a computer.
-- Browsers may pause audio or microphone capture when a tab is hidden. Reliable phone lock-screen PTT and hardware volume-button control are not promised by the web app.
+- The gateway sends WebSocket keepalives and Chatter retries a dropped session when the browser wakes or returns online. Browser and mobile operating systems can still suspend networking or audio while the screen is off; a web plugin cannot guarantee continuous lock-screen listening.
 
 ## Main files
 
