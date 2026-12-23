@@ -271,7 +271,7 @@ onMounted(() => {
                             type='button'
                             class='btn btn-outline-primary chatter-action-button'
                             :disabled='busy'
-                            @click='connectToMeshRelay'
+                            @click='connectToMeshRelay()'
                         >
                             {{ busy ? 'Connecting…' : 'Reconnect saved account' }}
                         </button>

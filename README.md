@@ -52,6 +52,23 @@ The installer does not edit CloudTAK Compose files or Caddy unless its explicit 
 - `gateway/`: account verification, admin settings, encrypted device cookies, MRS1, and guest WebSocket proxy.
 - `meshrelay/`: v4.20 OIDC self-enrollment handoff patch.
 
+## Beta and project notices
+
+Chatter is being prepared for an open beta. Before using it with operational
+accounts, pin a tested Chatter commit or release tag, keep the gateway's
+persistent data volume backed up, and use test accounts for first-time setup.
+Browser lock-screen audio is still subject to browser and operating-system
+limits.
+
+The repository does not yet declare a license for Chatter. The maintainer will
+add a root `LICENSE` after choosing one. Current direct dependency and upstream
+project notices are listed in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the branch and pull-request flow,
+and [`SECURITY.md`](SECURITY.md) for private vulnerability reporting. Pull
+requests run the package checks and a CloudTAK 14.10 compatibility build in
+GitHub Actions.
+
 ## References
 
 - [MeshRelayServer v4.20 self-enrollment](https://github.com/RyanR3/MeshRelayServer/blob/v4.20.0/docs/SELF_ENROLL.md)

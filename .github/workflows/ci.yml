@@ -1,0 +1,82 @@
+name: Chatter CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  package-checks:
+    name: package checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Chatter
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check gateway/server.mjs
+          node --check gateway/mrs1.mjs
+          node --check gateway/request-origin.mjs
+          node --check gateway/enroll-complete.js
+          node --check meshrelay/enroll/chatter-handoff.js
+          node --check marketplace/tak-portal/validate-package.mjs
+
+      - name: Check installer syntax
+        run: bash -n scripts/install-cloudtak-gateway.sh
+
+      - name: Run package checks
+        run: |
+          npm run test:gateway-origin
+          npm run test:marketplace
+
+  cloudtak-compatibility:
+    name: CloudTAK 14.10 compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Chatter
+        uses: actions/checkout@v4
+        with:
+          path: Chatter
+
+      - name: Check out CloudTAK 14.10.0
+        uses: actions/checkout@v4
+        with:
+          repository: dfpc-coe/CloudTAK
+          ref: v14.10.0
+          path: CloudTAK
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            CloudTAK/app/package-lock.json
+            CloudTAK/api/package-lock.json
+
+      - name: Install CloudTAK dependencies
+        run: |
+          npm ci --prefix CloudTAK/api
+          npm ci --prefix CloudTAK/app
+
+      - name: Add Chatter to the CloudTAK plugin tree
+        run: |
+          mkdir -p CloudTAK/app/plugins/Chatter
+          tar -C Chatter --exclude=.git --exclude=node_modules -cf - . \
+            | tar -C CloudTAK/app/plugins/Chatter -xf -
+
+      - name: Lint and type-check CloudTAK with Chatter
+        run: |
+          npm run lint --prefix CloudTAK/app
+          npm run check --prefix CloudTAK/app
+          npm run build --prefix CloudTAK/app

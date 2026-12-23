@@ -3,8 +3,8 @@ FROM node:24-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 
-COPY gateway/package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+COPY gateway/package.json gateway/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 
 COPY gateway/mrs1.mjs gateway/server.mjs gateway/request-origin.mjs gateway/enroll-complete.js ./
 COPY public/chatter/ptt-audio-worklet.js ./

@@ -4,3 +4,9 @@ coverage/
 .env
 .env.*
 !gateway/.env.example
+.npm/
+.npmrc
+*.log
+*.pem
+*.key
+.DS_Store

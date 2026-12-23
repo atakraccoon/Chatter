@@ -426,7 +426,7 @@ class CloudTakSessionError extends Error {
 }
 
 async function verifyCloudTakSession(token) {
-    if (typeof token !== 'string' || token.length < 16 || token.length > 8192 || /[\r\n\0]/u.test(token)) {
+    if (typeof token !== 'string' || token.length < 16 || token.length > 8192 || hasControlCharacters(token)) {
         throw new CloudTakSessionError(401, 'Sign in to CloudTAK again before using Chatter.');
     }
     let response;
