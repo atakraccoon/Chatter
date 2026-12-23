@@ -27,5 +27,10 @@ lockfiles before publishing release artifacts.
   patch helper for MeshRelayServer v4.20 enrollment and does not include the
   MeshRelayServer binary or full server source.
 - [TAK Portal](https://github.com/ValleyTacticalSolutions/TAK-Portal) is the
-  intended Marketplace host. Chatter contains a package definition for a future
-  catalog submission; it does not include TAK Portal source code.
+  intended Marketplace host and is licensed AGPL-3.0. Chatter contains a package
+  definition for a future catalog submission; it does not include TAK Portal
+  source code.
+
+This inventory is an attribution starting point, not a legal determination of
+which license should apply to Chatter. Recheck direct and transitive dependency
+notices when preparing a release artifact.
