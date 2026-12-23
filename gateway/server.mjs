@@ -950,7 +950,6 @@ function guestAudioSender(packet) {
 }
 
 http.on('upgrade', (request, socket, head) => {
-    const origin = request.headers.origin;
     if (request.url !== loginPath || !isSameCloudTakOrigin(request, allowedOrigin)) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
