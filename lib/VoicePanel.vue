@@ -62,7 +62,6 @@ import {
 import type { PttDockPosition, PttMode } from './chatter-session.js';
 import MenuTemplate from '../../../src/components/CloudTAK/util/MenuTemplate.vue';
 
-const joinedChannelName = computed(() => channels.value.find((channel) => channel.id === currentChannel.value)?.name || 'Waiting for channel');
 const pttLabel = computed(() => {
     if (floorGranted.value) return 'Transmitting';
     if (floorRequesting.value) return 'Requesting floor';
@@ -105,6 +104,11 @@ const pttDockPositionLabel = computed(() => {
     return labels[pttDockPosition.value];
 });
 const pttModeLabel = computed(() => pttMode.value === 'toggle' ? 'Tap to toggle' : 'Press and hold');
+const showFloorStatus = computed(() => ![
+    'Hold the button to request the MeshRelay floor.',
+    'Push-to-talk is released.',
+    'The MeshRelay floor is idle.'
+].includes(floorStatus.value));
 const capturingPttKey = ref(false);
 const nativeAgency = ref('');
 const nativeUsername = ref('');
@@ -413,26 +417,8 @@ onMounted(() => {
             <template v-else>
                 <section
                     class='card chatter-ptt-card'
-                    aria-labelledby='ptt-title'
+                    aria-label='Push-to-talk controls'
                 >
-                    <div class='ptt-card-heading'>
-                        <div>
-                            <p class='chatter-eyebrow'>
-                                Current channel
-                            </p>
-                            <h3 id='ptt-title'>
-                                {{ joinedChannelName }}
-                            </h3>
-                        </div>
-                        <span
-                            class='badge ptt-state-badge'
-                            :class='floorGranted ? "bg-danger-lt text-danger" : floorRequesting ? "bg-warning-lt text-warning" : "bg-secondary-lt text-secondary"'
-                            aria-live='polite'
-                        >
-                            {{ pttLabel }}
-                        </span>
-                    </div>
-
                     <div
                         v-if='!microphoneEnabled'
                         class='microphone-enable'
@@ -483,18 +469,12 @@ onMounted(() => {
                             role='status'
                             aria-live='polite'
                         >
-                            <p>{{ floorStatus }}</p>
+                            <p v-if='showFloorStatus'>{{ floorStatus }}</p>
                             <p class='voice-audio-status'>
                                 {{ audioStatus }}
                             </p>
-                            <p class='voice-half-duplex-note'>
-                                Playback pauses while you transmit to prevent delayed self-echo.
-                            </p>
                         </div>
                     </template>
-                    <p class='voice-background-note'>
-                        If your mobile browser pauses voice while the screen is off, Chatter reconnects when you return to CloudTAK. Background audio availability depends on the browser and device.
-                    </p>
                 </section>
 
                 <section
@@ -504,9 +484,6 @@ onMounted(() => {
                 >
                     <div class='section-heading'>
                         <div>
-                            <p class='chatter-eyebrow'>
-                                Agency
-                            </p>
                             <h3 id='channel-select-title'>
                                 Channels
                             </h3>
@@ -517,7 +494,7 @@ onMounted(() => {
                         for='meshrelay-channel'
                         class='form-label'
                     >
-                        Change channel
+                        Channel
                     </label>
                     <select
                         id='meshrelay-channel'
@@ -546,8 +523,7 @@ onMounted(() => {
                 <details class='card chatter-details-card'>
                     <summary>
                         <span>
-                            <span class='chatter-eyebrow'>Audio</span>
-                            <strong>Microphone settings</strong>
+                            <strong>Microphone</strong>
                         </span>
                         <span class='settings-state'>{{ microphoneEnabled ? 'Ready' : 'Off' }}</span>
                     </summary>
@@ -590,7 +566,7 @@ onMounted(() => {
                             </button>
                         </div>
                         <p class='details-note'>
-                            Chatter keeps the voice connection active and retries after a background suspension. Mobile browsers can still pause audio or networking while the screen is locked.
+                            Chatter retries after a background suspension. Mobile browsers can still pause audio or networking while the screen is locked.
                         </p>
                     </div>
                 </details>
@@ -601,7 +577,6 @@ onMounted(() => {
                             <span class='chatter-eyebrow'>Account</span>
                             <strong>{{ activeCallsign || username }}</strong>
                         </span>
-                        <span class='settings-state'>Details</span>
                     </summary>
                     <div class='details-content'>
                         <div
@@ -649,10 +624,8 @@ onMounted(() => {
             >
                 <summary>
                     <span>
-                        <span class='chatter-eyebrow'>Administrator</span>
                         <strong>Chatter sign-in setup</strong>
                     </span>
-                    <span class='settings-state'>Server settings</span>
                 </summary>
                 <div class='details-content admin-settings-form'>
                     <p class='form-hint'>
@@ -877,7 +850,6 @@ onMounted(() => {
             <details class='card chatter-details-card'>
                 <summary>
                     <span>
-                        <span class='chatter-eyebrow'>Map control</span>
                         <strong>PTT controls</strong>
                     </span>
                     <span class='settings-state'>{{ pttDockPositionLabel }} · {{ pttModeLabel }}</span>
@@ -1058,7 +1030,6 @@ onMounted(() => {
 }
 
 .signin-intro h3,
-.ptt-card-heading h3,
 .section-heading h3 {
     margin: 0;
     font-size: 1.1rem;
@@ -1211,7 +1182,6 @@ onMounted(() => {
     background: var(--tblr-bg-surface, #fff);
 }
 
-.ptt-card-heading,
 .section-heading {
     display: flex;
     align-items: center;
@@ -1220,18 +1190,8 @@ onMounted(() => {
     min-width: 0;
 }
 
-.ptt-card-heading > div,
 .section-heading > div {
     min-width: 0;
-}
-
-.ptt-state-badge {
-    flex: 0 0 auto;
-    max-width: 48%;
-    padding: 0.4rem 0.55rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .ptt-button {
@@ -1330,17 +1290,6 @@ onMounted(() => {
 .voice-audio-status {
     color: var(--tblr-secondary-color, #667085);
     font-size: 0.82rem;
-}
-
-.voice-half-duplex-note {
-    color: var(--tblr-secondary-color, #667085);
-    font-size: 0.77rem;
-}
-
-.voice-background-note {
-    color: var(--tblr-secondary-color, #667085);
-    font-size: 0.8rem;
-    line-height: 1.4;
 }
 
 .microphone-enable {
@@ -1504,14 +1453,4 @@ onMounted(() => {
     }
 }
 
-@media (max-width: 360px) {
-    .ptt-card-heading {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-
-    .ptt-state-badge {
-        max-width: 100%;
-    }
-}
 </style>

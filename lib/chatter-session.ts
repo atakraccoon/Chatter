@@ -529,7 +529,7 @@ export async function enableMicrophone(): Promise<void> {
         if (microphoneEnabled.value && (audioEngine || guestAudioEngine)) {
             if (guestMode.value) await guestAudioEngine?.resume();
             else await audioEngine?.resume();
-            audioStatus.value = 'Voice audio is ready. The microphone stream remains open while you stay signed in.';
+            audioStatus.value = 'Microphone ready.';
             return;
         }
         const nextEngine = guestMode.value
@@ -551,7 +551,7 @@ export async function enableMicrophone(): Promise<void> {
         nextEngine.setCaptureEnabled(false);
         microphoneEnabled.value = true;
         selectedMicrophone.value = nextEngine.deviceId || selectedMicrophone.value;
-        audioStatus.value = 'Microphone enabled. Chatter keeps permission active while this session stays connected.';
+        audioStatus.value = 'Microphone ready.';
         await refreshMicrophones();
     } catch (error) {
         microphoneEnabled.value = Boolean(audioEngine || guestAudioEngine);
