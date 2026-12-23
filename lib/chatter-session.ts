@@ -1153,7 +1153,11 @@ async function openGatewayConnection(
     });
 }
 
-export async function connectToMeshRelay(autoResumeAttempt = false): Promise<void> {
+export async function connectToMeshRelay(): Promise<void> {
+    await connectToMeshRelayInternal(false);
+}
+
+async function connectToMeshRelayInternal(autoResumeAttempt: boolean): Promise<void> {
     if ((!deviceAvailable.value && !nativeSessionId) || busy.value || authenticated.value) return;
     const signInCallsign = configuredCallsign();
     if (!validateClientCallsign(signInCallsign)) {
@@ -1183,7 +1187,7 @@ function scheduleSessionResume(): void {
         sessionResumeTimer = undefined;
         if (sessionResumeIntent !== resumeIntent || document.hidden || authenticated.value || busy.value) return;
         if (resumeIntent.type === 'connect') {
-            if (deviceAvailable.value) void connectToMeshRelay(true);
+            if (deviceAvailable.value) void connectToMeshRelayInternal(true);
             return;
         }
         const event = guestEvents.value.find((item) => item.id === resumeIntent.eventId);
