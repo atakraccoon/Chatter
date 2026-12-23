@@ -20,6 +20,35 @@ CLOUDTAK_ORIGIN=https://map.example.org
 
 MeshRelay can be on another machine. The gateway needs outbound UDP to its MRS1 host/port and outbound HTTPS/WSS to the guest-event host. The Chatter gateway itself stays loopback-only.
 
+### Install the gateway from the built CloudTAK image
+
+CloudTAK's current `WEB_PLUGINS` installer builds only browser plugin files. After the API build succeeds, this installer extracts the gateway and its audio worklet from the running API image, builds a separate gateway container from those exact files, connects it to CloudTAK's private Docker network, and stores settings in the persistent `chatter-gateway_chatter_gateway_data` volume. MeshRelay host, fingerprint, sign-in options, guest links, and callsign policy are then configured in **Chatter → Administrator**.
+
+The installer does not edit CloudTAK's Compose files or Caddy by default. It publishes only `127.0.0.1:8782`. This is the supported one-command setup for a systemd Caddy host:
+
+```bash
+cd /home/ubuntu/Chatter
+sudo bash scripts/install-cloudtak-gateway.sh \
+  --cloudtak-dir /home/takwerx/CloudTAK \
+  --configure-caddy \
+  --caddy-site map.example.org
+```
+
+It displays the exact Caddy include and asks you to type `add route` before writing anything. It only supports an active systemd Caddy service whose main Caddyfile imports `/etc/caddy/sites.d/map.example.org/*.caddy`. It validates the full Caddyfile and reloads Caddy after confirmation. If a previous Chatter include already exists, it refuses to replace it unless you also pass `--replace-caddy-route`; then it shows the existing contents, creates a timestamped backup, and asks you to type `replace route`. If the import is absent, Caddy runs in a container, or Caddy uses another layout, the installer leaves Caddy unchanged and prints the route for your existing owner-approved configuration process.
+
+For a Caddy route change handled separately, run the installer without `--configure-caddy`; it still starts and health-checks the gateway, and prints the exact route. The route must preserve `/chatter` and `/chatter/*`, including `/chatter/ws`.
+
+If a standalone Chatter gateway already uses the shared data volume, stop that service before installing the sidecar. The installer refuses to mount the same live volume in two gateway containers:
+
+```bash
+cd /home/ubuntu/Chatter/gateway
+sudo docker compose --project-name chatter-gateway stop
+```
+
+The named volume remains intact. The next installer run reuses it, preserving administrator settings, guest invitation URLs, and encrypted device-cookie keys. Running the installer after a later CloudTAK API build refreshes the sidecar from the new API image and preserves the same volume.
+
+This extra installer step cannot be removed by Chatter alone: CloudTAK's current build-time plugin system does not start backend services or alter proxy routes. A future upstream CloudTAK or TAK Portal deployment hook can make the gateway installation part of the Marketplace transaction. Caddy changes should still be shown and explicitly approved by the host owner.
+
 ## 1. Update Chatter
 
 ```bash
@@ -32,7 +61,7 @@ git rev-parse --short HEAD
 
 Keep `gateway/.env` and the Compose volume named `chatter_gateway_data`. The volume stores the gateway encryption key and administrator configuration.
 
-## 2. Start the gateway
+## 2. Start the gateway (manual development path)
 
 Create the env file once, then set the exact CloudTAK origin:
 
@@ -61,7 +90,7 @@ curl --fail http://127.0.0.1:8781/healthz
 
 Do not open port 8781 in UFW. It is bound to localhost.
 
-## 3. Add the Caddy route (standalone deployment only)
+## 3. Add the Caddy route (manual development path)
 
 Create the include under the site folder imported by your CloudTAK site block:
 

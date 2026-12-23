@@ -4,6 +4,10 @@ The gateway sits beside CloudTAK and connects it to a MeshRelay server. The Mesh
 
 ## Admin setup
 
+For a CloudTAK VM build, run [`../scripts/install-cloudtak-gateway.sh`](../scripts/install-cloudtak-gateway.sh) after rebuilding and starting the API container. It copies the gateway source and audio worklet from the built API image, so the sidecar uses the exact Chatter revision installed through `WEB_PLUGINS`. It does not edit CloudTAK Compose files or Caddy by default. The optional systemd Caddy flow requires explicit flags and an interactive confirmation after showing the proposed route.
+
+The `/chatter` route is a host deployment concern. The CloudTAK administrator panel configures MeshRelay and sign-in behavior after the gateway is reachable; it cannot safely mutate the VM's Caddy service from the browser. The installer provides the smallest supported host-side step and leaves non-standard Caddy deployments for their existing owner-approved configuration path.
+
 For standalone deployment, create `gateway/.env` from `.env.example`. You can pin `CHATTER_ALLOWED_ORIGIN` to the exact CloudTAK HTTPS origin; if unset, the gateway requires the exact HTTPS origin derived from Caddy's forwarded scheme and original `Host` header. Set `CLOUDTAK_API_ORIGIN` to the CloudTAK origin or, when the gateway shares CloudTAK's private Docker network, to `http://api:5000`. The MeshRelay settings can be left blank at first. On first start the gateway creates a private cookie-encryption key in its persistent Docker volume; keep that volume during upgrades and backups.
 
 TAK Portal Marketplace mode supplies `CLOUDTAK_API_ORIGIN=http://api:5000` and uses the forwarded HTTPS host to check the browser origin. It does not need a per-install `.env` file. The package's Compose overlay is in `../marketplace/tak-portal/compose.plugin-chatter.yml`.

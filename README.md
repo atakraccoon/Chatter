@@ -24,14 +24,14 @@ The linked TAK Portal repository is maintained separately and currently is not w
 
 ### Standalone development or existing VM install
 
-1. Include the Chatter repository in CloudTAK's build-time `WEB_PLUGINS` list and rebuild the API image.
-2. Start the gateway from `gateway/compose.yaml` and route all `/chatter` and `/chatter/*` requests, including `/chatter/ws`, to its loopback port while preserving the path.
+1. Add the Chatter URL to CloudTAK's `WEB_PLUGINS` value and rebuild/start the API image.
+2. Run [`scripts/install-cloudtak-gateway.sh`](scripts/install-cloudtak-gateway.sh) on the CloudTAK VM. It extracts the matching gateway from the built API image and starts its separate loopback-only container. For supported systemd Caddy layouts, `--configure-caddy --caddy-site YOUR_HOST` offers to add the route after showing the exact change and asking for confirmation.
 3. Sign in to CloudTAK as a system administrator and open **Chatter → Administrator → Chatter sign-in setup**.
 4. Set the MeshRelay host, UDP port, and pinned server fingerprint. Add the `/enroll` URL for Authentik sign-in and MeshRelay guest invite URLs for any guest events. Enable the intended methods and save.
 5. Choose whether Chatter uses each user's CloudTAK callsign or asks them for a callsign, and set the prompt shown in the latter mode.
 6. Test each enabled path with a dev account and a test guest event.
 
-See [`gateway/README.md`](gateway/README.md) for routing, storage, and network requirements. See [`VM-DEPLOY.md`](VM-DEPLOY.md) for the standalone VM workflow and [`BUILD.md`](BUILD.md) for CloudTAK build and Marketplace details.
+The installer does not edit CloudTAK Compose files or Caddy unless its explicit Caddy option is selected and confirmed. CloudTAK's current `WEB_PLUGINS` build installs web code only; it cannot start a gateway on its own. See [`gateway/README.md`](gateway/README.md) for routing, storage, and network requirements, [`VM-DEPLOY.md`](VM-DEPLOY.md) for commands, and [`BUILD.md`](BUILD.md) for CloudTAK build and Marketplace details.
 
 ## Current voice behavior
 

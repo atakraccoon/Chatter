@@ -12,6 +12,7 @@
   },
   "exclude": [
     "gateway",
+    "scripts",
     "meshrelay",
     "marketplace",
     "server",

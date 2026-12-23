@@ -78,16 +78,19 @@ When infraTAK invokes the build, the same requirement applies to the process tha
 
 ## 4. Start the gateway and proxy it through CloudTAK
 
-The CloudTAK API image contains the web plugin. The gateway is a separate container built from the same Chatter release; build and restart it after changing files under `gateway/`, `gateway/enroll-complete.js`, `gateway/mrs1.mjs`, or the shared audio worklet:
+The CloudTAK API image contains the web plugin. CloudTAK's current `WEB_PLUGINS` build does not start backend services or configure the HTTPS proxy. After the API container is running, use the installer to extract the gateway files from that exact image, build a separate container, and connect it to the CloudTAK private Docker network:
 
-```sh
-cd /path/to/Chatter/gateway
-sudo docker compose --project-name chatter-gateway up -d --build --force-recreate
-sudo docker compose --project-name chatter-gateway ps
-curl --fail http://127.0.0.1:8781/healthz
+```bash
+cd /path/to/Chatter
+sudo bash scripts/install-cloudtak-gateway.sh \
+  --cloudtak-dir /path/to/CloudTAK \
+  --configure-caddy \
+  --caddy-site YOUR_CLOUDTAK_HOST
 ```
 
-Keep the `chatter_gateway_data` volume. It stores administrator settings, guest invite links, and the key used to encrypt per-user MeshRelay browser cookies. Point the CloudTAK HTTPS proxy at `127.0.0.1:8781` for `/chatter/*`, including `/chatter/ws`; do not expose the gateway port publicly. Set `CHATTER_ALLOWED_ORIGIN` in `gateway/.env` to the exact CloudTAK HTTPS origin. See [gateway/README.md](gateway/README.md) and [VM-DEPLOY.md](VM-DEPLOY.md).
+The installer starts the gateway on loopback port `8782` and reuses the persistent `chatter-gateway_chatter_gateway_data` volume. By default it leaves Caddy unchanged. The explicit `--configure-caddy` option works only when systemd Caddy imports `/etc/caddy/sites.d/YOUR_CLOUDTAK_HOST/*.caddy`; it shows the exact route and waits for the operator to type `add route`, then validates and reloads Caddy. For containerized Caddy or another layout, use its owner-approved deployment method and route `/chatter` plus `/chatter/*` (including `/chatter/ws`) to the gateway while preserving the path. Do not expose port 8782 publicly.
+
+To install the gateway without asking the script to configure Caddy, omit `--configure-caddy` and `--caddy-site`. The script prints the route after the gateway health check. Keep the data volume: it stores administrator settings, guest invite links, and the key used to encrypt per-user MeshRelay browser cookies. See [gateway/README.md](gateway/README.md) and [VM-DEPLOY.md](VM-DEPLOY.md).
 
 After both parts are running, sign in as a CloudTAK system administrator, open **Chatter → Administrator → Chatter sign-in setup**, add the MeshRelay host, port, and pinned fingerprint, then enable the desired user sign-in methods. The Authentik option needs MeshRelay's patched v4.20 enrollment handoff in [`meshrelay/README.md`](meshrelay/README.md). Guest events need their HTTPS invite links entered in this Chatter panel. The gateway checks admin access against CloudTAK `/api/profile`; the browser's admin view is only a convenience.
 
@@ -97,4 +100,4 @@ The user choices are MeshRelay agency/username/password, Authentik-backed MeshRe
 
 The plugin reads the callsign from CloudTAK Settings → Callsign & Device Preferences, shows the channels MeshRelay authorizes, and uses its floor-control protocol for PTT. The guest path uses MeshRelay's `/ws/guest` WebSocket and Opus wire format. Browser audio can be paused in the background; phone lock-screen PTT and physical volume-button support are not guaranteed by this web build.
 
-Changing the plugin frontend requires rebuilding the CloudTAK API image. Changing gateway code requires rebuilding the gateway container. Both images must use the same Chatter release. `WEB_PLUGINS` handles only the CloudTAK plugin image; TAK Portal Marketplace can additionally install the gateway through the prepared host Compose overlay and deploy its Caddy route through the catalog action. That integration becomes available after the Chatter repository is public and the catalog entry is accepted into the central TAK Portal catalog.
+Changing the plugin frontend requires rebuilding the CloudTAK API image. The installer then refreshes the gateway from the newly built image while keeping its data volume. `WEB_PLUGINS` handles only the CloudTAK web plugin; the separate installer handles the gateway. TAK Portal Marketplace can install both from one Chatter ref and offers Caddy routing as a separate, visible action. That integration becomes available after the Chatter repository is public and the catalog entry is accepted into the central TAK Portal catalog.

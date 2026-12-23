@@ -200,8 +200,18 @@ async function authenticatedGatewayFetch(path: string, init: RequestInit = {}): 
 }
 
 async function gatewayErrorMessage(response: Response, fallback: string): Promise<string> {
-    const result = await response.json().catch(() => ({})) as { message?: string };
-    return typeof result.message === 'string' ? result.message : fallback;
+    const contentType = response.headers.get('content-type') || '';
+    const responseBody = await response.text().catch(() => '');
+    try {
+        const result = JSON.parse(responseBody) as { message?: string };
+        if (typeof result.message === 'string') return result.message;
+    } catch {
+        // A missing or non-JSON gateway response needs deployment guidance below.
+    }
+    if (contentType.includes('text/html') || /^\s*<!doctype html|^\s*<html/iu.test(responseBody)) {
+        return `The request reached a web server, not the Chatter gateway (HTTP ${response.status}). Confirm the gateway is running and that CloudTAK routes /chatter and /chatter/* to it.`;
+    }
+    return fallback;
 }
 
 function resetVoiceSessionForIdentityChange(): void {
