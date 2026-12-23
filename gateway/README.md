@@ -4,7 +4,9 @@ The gateway sits beside CloudTAK and connects it to a MeshRelay server. The Mesh
 
 ## Admin setup
 
-Create `gateway/.env` from `.env.example` and set `CHATTER_ALLOWED_ORIGIN` to the exact CloudTAK HTTPS origin. The MeshRelay settings can be left blank at first. On first start the gateway creates a private cookie-encryption key in its persistent Docker volume; keep that volume during upgrades and backups.
+For standalone deployment, create `gateway/.env` from `.env.example`. You can pin `CHATTER_ALLOWED_ORIGIN` to the exact CloudTAK HTTPS origin; if unset, the gateway requires the exact HTTPS origin derived from Caddy's forwarded scheme and original `Host` header. Set `CLOUDTAK_API_ORIGIN` to the CloudTAK origin or, when the gateway shares CloudTAK's private Docker network, to `http://api:5000`. The MeshRelay settings can be left blank at first. On first start the gateway creates a private cookie-encryption key in its persistent Docker volume; keep that volume during upgrades and backups.
+
+TAK Portal Marketplace mode supplies `CLOUDTAK_API_ORIGIN=http://api:5000` and uses the forwarded HTTPS host to check the browser origin. It does not need a per-install `.env` file. The package's Compose overlay is in `../marketplace/tak-portal/compose.plugin-chatter.yml`.
 
 After the plugin is included in the CloudTAK API build, sign in to CloudTAK with a system administrator account, open **Chatter → Administrator → Chatter sign-in setup**, and enter:
 
@@ -25,23 +27,23 @@ An operator can choose from the enabled methods:
 
 The gateway needs:
 
-- HTTPS access to CloudTAK's `/api/profile` endpoint. By default it uses the public CloudTAK origin; `CLOUDTAK_API_ORIGIN=http://api:5000` is an option only on a trusted private Docker network.
+- HTTPS access to CloudTAK's `/api/profile` endpoint. Standalone mode uses `CLOUDTAK_API_ORIGIN` or the pinned `CHATTER_ALLOWED_ORIGIN`; Marketplace mode uses `http://api:5000` on the trusted private Compose network.
 - Outbound UDP to the configured MeshRelay host and port for MeshRelay account and Authentik sign-ins.
 - Outbound HTTPS/WSS to the MeshRelay event host for guest events.
-- No public inbound gateway port. Compose publishes `127.0.0.1:8781` only.
+- No public inbound gateway port. Standalone Compose publishes `127.0.0.1:8781`; the Marketplace overlay publishes `127.0.0.1:8782`.
 
 MeshRelay can run on a different machine. Set the private or public UDP `meshRelayHost` in the Chatter administrator panel. The enrollment URL can use a different public hostname. Configure the VM firewall and upstream cloud firewall for outbound gateway traffic as needed; do not open UDP inbound to the Chatter gateway.
 
 ## Same-origin proxy
 
-Proxy these CloudTAK paths to `127.0.0.1:8781`, preserving the path and forwarding `Authorization`:
+For standalone deployments, proxy these CloudTAK paths to `127.0.0.1:8781`, preserving the path and forwarding `Authorization`:
 
 ```caddyfile
-@chatter path /chatter/*
+@chatter path /chatter /chatter/*
 reverse_proxy @chatter 127.0.0.1:8781
 ```
 
-The gateway uses CloudTAK's exact HTTPS `Origin` for state-changing requests and WebSocket upgrades. Keep all `/chatter/*` routes on that origin. The API and callback routes include `/chatter/config`, `/chatter/admin/config`, `/chatter/device/login`, `/chatter/device/claim`, `/chatter/device/logout`, `/chatter/enrollment/start`, `/chatter/enroll/complete`, `/chatter/enroll-complete.js`, and `/chatter/ptt-audio-worklet.js`. The WebSocket path is `/chatter/ws`.
+The gateway uses CloudTAK's exact HTTPS `Origin` for state-changing requests and WebSocket upgrades. If `CHATTER_ALLOWED_ORIGIN` is unset, it compares the browser origin with the forwarded HTTPS scheme and original host; this is intended for the loopback-only gateway behind Caddy. Keep all `/chatter` paths on the CloudTAK origin. The API and callback routes include `/chatter/config`, `/chatter/admin/config`, `/chatter/device/login`, `/chatter/device/claim`, `/chatter/device/logout`, `/chatter/enrollment/start`, `/chatter/enroll/complete`, `/chatter/enroll-complete.js`, and `/chatter/ptt-audio-worklet.js`. The WebSocket path is `/chatter/ws`.
 
 ## Storage and cookie binding
 

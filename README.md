@@ -16,13 +16,21 @@ Account device credentials are saved in encrypted per-CloudTAK-user browser cook
 
 ## Admin setup at a glance
 
+### TAK Portal Marketplace package
+
+The prepared package is in [`marketplace/tak-portal`](marketplace/tak-portal/README.md). Once the Chatter repository is public and TAK Portal's maintainers add its catalog entry, Marketplace can install the web plugin and gateway from the same Chatter ref, preserve gateway settings in a named volume, rebuild CloudTAK, and deploy the same-origin Caddy route through its **Deploy To Caddy** action. Chatter's administrator panel then configures MeshRelay and the available sign-in options.
+
+The linked TAK Portal repository is maintained separately and currently is not writable from this GitHub connection. The catalog entry is prepared for submission; it is not a live Marketplace listing yet. The current Chatter frontend uses CloudTAK's build-time plugin API, so Marketplace installs it through the supported legacy path and rebuilds the CloudTAK API image.
+
+### Standalone development or existing VM install
+
 1. Include the Chatter repository in CloudTAK's build-time `WEB_PLUGINS` list and rebuild the API image.
-2. Start the gateway from `gateway/compose.yaml` and proxy `/chatter/*` to its loopback port.
+2. Start the gateway from `gateway/compose.yaml` and route all `/chatter` and `/chatter/*` requests, including `/chatter/ws`, to its loopback port while preserving the path.
 3. Sign in to CloudTAK as a system administrator and open **Chatter → Administrator → Chatter sign-in setup**.
 4. Set the MeshRelay host, UDP port, and pinned server fingerprint. Add the `/enroll` URL for Authentik sign-in and MeshRelay guest invite URLs for any guest events. Enable the intended methods and save.
 5. Test each enabled path with a dev account and a test guest event.
 
-See [`gateway/README.md`](gateway/README.md) for routing, storage, and network requirements. See [`VM-DEPLOY.md`](VM-DEPLOY.md) for the VM workflow and [`BUILD.md`](BUILD.md) for private GitHub build access.
+See [`gateway/README.md`](gateway/README.md) for routing, storage, and network requirements. See [`VM-DEPLOY.md`](VM-DEPLOY.md) for the standalone VM workflow and [`BUILD.md`](BUILD.md) for CloudTAK build and Marketplace details.
 
 ## Current voice behavior
 

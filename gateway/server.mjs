@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID }
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
+import { isSameCloudTakOrigin } from './request-origin.mjs';
 import {
     authenticate,
     createAudioPacket,
@@ -18,7 +19,7 @@ import {
 } from './mrs1.mjs';
 
 const port = Number(process.env.CHATTER_GATEWAY_PORT || 8080);
-const allowedOrigin = process.env.CHATTER_ALLOWED_ORIGIN;
+const allowedOrigin = process.env.CHATTER_ALLOWED_ORIGIN || '';
 const cloudTakApiOrigin = process.env.CLOUDTAK_API_ORIGIN || allowedOrigin;
 const dataDirectory = process.env.CHATTER_DATA_DIR || '/data';
 const configPath = `${dataDirectory}/chatter-config.json`;
@@ -53,8 +54,11 @@ function isExactHttpsOrigin(value) {
         return false;
     }
 }
-if (!isExactHttpsOrigin(allowedOrigin)) {
+if (allowedOrigin && !isExactHttpsOrigin(allowedOrigin)) {
     throw new Error('CHATTER_ALLOWED_ORIGIN must be the exact HTTPS CloudTAK origin');
+}
+if (!cloudTakApiOrigin) {
+    throw new Error('Set CLOUDTAK_API_ORIGIN when CHATTER_ALLOWED_ORIGIN is not pinned');
 }
 try {
     const apiOrigin = new URL(cloudTakApiOrigin);
@@ -114,6 +118,14 @@ function normalizedGuestEvent(value) {
         ? value.id
         : randomBytes(10).toString('hex');
     return { id, label, url: parsed.toString() };
+}
+
+function hasControlCharacters(value) {
+    for (const character of value) {
+        const codePoint = character.codePointAt(0);
+        if (codePoint <= 0x1f || codePoint === 0x7f) return true;
+    }
+    return false;
 }
 
 function initialConfig() {
@@ -437,7 +449,7 @@ async function verifyCloudTakSession(token) {
         throw new CloudTakSessionError(503, 'CloudTAK returned an unreadable identity response.');
     }
     const cloudTakUsername = profile?.username;
-    if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || /[\u0000-\u001f\u007f]/u.test(cloudTakUsername)) {
+    if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || hasControlCharacters(cloudTakUsername)) {
         throw new CloudTakSessionError(401, 'CloudTAK did not return an active user identity. Sign in again.');
     }
     return {
@@ -511,8 +523,7 @@ function adminConfigPayload() {
 }
 
 async function requireSameOriginJson(request, response, errorMessage) {
-    if (request.headers.origin !== allowedOrigin
-        || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+    if (!isSameCloudTakOrigin(request, allowedOrigin)) {
         sendJson(response, 403, { message: errorMessage });
         return false;
     }
@@ -568,7 +579,11 @@ function parseAdminConfig(body) {
 }
 
 const http = createServer((request, response) => {
-    if (request.method === 'GET' && request.url === '/healthz') {
+    if (request.method === 'GET' && (request.url === '/healthz' || request.url === '/chatter/healthz')) {
+        if (request.url === '/chatter/healthz') {
+            sendJson(response, 200, { status: 'ready' });
+            return;
+        }
         const methods = enabledMethods();
         sendJson(response, 200, {
             status: 'ready',
@@ -665,8 +680,7 @@ const http = createServer((request, response) => {
     }
     if (request.method === 'POST' && request.url === '/chatter/enrollment/start') {
         void (async () => {
-            if (request.headers.origin !== allowedOrigin
-                || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+            if (!isSameCloudTakOrigin(request, allowedOrigin)) {
                 sendJson(response, 403, { message: 'Start the MeshRelay organization sign-in from Chatter.' });
                 return;
             }
@@ -697,8 +711,7 @@ const http = createServer((request, response) => {
     }
     if (request.method === 'POST' && request.url === '/chatter/device/claim') {
         void (async () => {
-            if (request.headers.origin !== allowedOrigin
-                || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+            if (!isSameCloudTakOrigin(request, allowedOrigin)) {
                 sendJson(response, 403, { message: 'Start the MeshRelay organization sign-in from Chatter.' });
                 return;
             }
@@ -856,7 +869,7 @@ const http = createServer((request, response) => {
         return;
     }
     if (request.method === 'POST' && request.url === '/chatter/device/logout') {
-        if (request.headers.origin !== allowedOrigin) {
+        if (!isSameCloudTakOrigin(request, allowedOrigin)) {
             sendJson(response, 403, { message: 'Sign-out request did not come from CloudTAK.' });
             return;
         }
@@ -938,7 +951,7 @@ function guestAudioSender(packet) {
 
 http.on('upgrade', (request, socket, head) => {
     const origin = request.headers.origin;
-    if (request.url !== loginPath || origin !== allowedOrigin) {
+    if (request.url !== loginPath || !isSameCloudTakOrigin(request, allowedOrigin)) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;

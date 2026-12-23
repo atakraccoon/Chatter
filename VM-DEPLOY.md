@@ -1,5 +1,15 @@
 # VM deploy and dev-test steps
 
+## TAK Portal Marketplace install
+
+For the prepared Marketplace flow, install Chatter from the CloudTAK Marketplace, then click **Deploy To Caddy** on its card. TAK Portal starts the Chatter gateway sidecar, keeps its settings in a persistent Docker volume, adds the `/chatter` HTTP and WebSocket routes to the CloudTAK Caddy site, and reloads Caddy. No manual Caddy include or gateway `.env` edit is required for this path. Once `/chatter/healthz` returns `{"status":"ready"}`, configure Chatter from its system administrator panel.
+
+This Marketplace path becomes available after Chatter is public and its catalog entry is accepted into TAK Portal's central catalog. The prepared package and validation instructions are in [`marketplace/tak-portal/README.md`](marketplace/tak-portal/README.md).
+
+If moving an existing standalone install, the Marketplace sidecar uses loopback port `8782` while the standalone gateway stays on `8781`, and it reuses the existing `chatter-gateway_chatter_gateway_data` volume. After deploying the Marketplace Caddy route and confirming `/chatter/healthz`, stop the old standalone gateway to free its resources. If the old install used an explicit `CHATTER_DEVICE_COOKIE_KEY` only in `gateway/.env`, users may need to sign in again because Marketplace does not read that untracked secret file; the stored admin settings and guest links remain in the reused Docker volume.
+
+## Standalone development or existing VM install
+
 Set paths and origins for your VM first:
 
 ```bash
@@ -51,14 +61,14 @@ curl --fail http://127.0.0.1:8781/healthz
 
 Do not open port 8781 in UFW. It is bound to localhost.
 
-## 3. Add the Caddy route
+## 3. Add the Caddy route (standalone deployment only)
 
 Create the include under the site folder imported by your CloudTAK site block:
 
 ```bash
 sudo install -d -m 0755 /etc/caddy/sites.d/map.example.org
 sudo tee /etc/caddy/sites.d/map.example.org/10-chatter.caddy >/dev/null <<'EOF'
-@chatter path /chatter/*
+@chatter path /chatter /chatter/*
 reverse_proxy @chatter 127.0.0.1:8781
 EOF
 sudo chmod 0644 /etc/caddy/sites.d/map.example.org/10-chatter.caddy
@@ -66,7 +76,7 @@ sudo caddy validate --config /etc/caddy/Caddyfile
 sudo systemctl reload caddy
 ```
 
-Use your actual CloudTAK host and site include directory. The route must preserve `/chatter/*`; the WebSocket path is `/chatter/ws`.
+Use your actual CloudTAK host and site include directory. The route must preserve `/chatter` paths; the WebSocket path is `/chatter/ws`. For Marketplace installs, use **Deploy To Caddy** instead of adding this include manually.
 
 ## 4. Build CloudTAK with Chatter
 

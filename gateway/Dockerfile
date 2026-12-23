@@ -6,10 +6,10 @@ WORKDIR /app
 COPY gateway/package.json ./
 RUN npm install --omit=dev --no-audit --no-fund
 
-COPY gateway/mrs1.mjs gateway/server.mjs gateway/enroll-complete.js ./
+COPY gateway/mrs1.mjs gateway/server.mjs gateway/request-origin.mjs gateway/enroll-complete.js ./
 COPY public/chatter/ptt-audio-worklet.js ./
 
 RUN mkdir -p /data && chown node:node /data
 USER node
-EXPOSE 8080
+EXPOSE 8080 8782
 CMD ["node", "server.mjs"]

@@ -10,7 +10,9 @@ CloudTAK OIDC is not used as MeshRelay authorization. Authentik credentials rema
 
 The gateway runs beside CloudTAK and connects to a same-host or remote MeshRelay service. Its admin settings hold MeshRelay address, fingerprint, sign-in options, and guest invitation URLs. Settings and the cookie-encryption key persist on a gateway Docker volume.
 
-The plugin source is built into the CloudTAK API image using `WEB_PLUGINS`. The gateway is still a separate Compose service and reverse-proxy route. A standard CloudTAK plugin clone/rebuild does not automatically install a sidecar; a truly one-button Marketplace install requires Portal orchestration for this service. The current VM workflow is documented in `VM-DEPLOY.md`.
+The plugin source is built into the CloudTAK API image using `WEB_PLUGINS`. TAK Portal's Marketplace supports the required host-side Compose service and Caddy route as part of a Marketplace plugin entry. The prepared catalog entry and Compose overlay are in `marketplace/tak-portal/`; after the Chatter repository is public and the entry is added to the central TAK Portal catalog, Marketplace can install the web plugin and gateway from one pinned Chatter ref, rebuild CloudTAK, and persist gateway state in a Docker volume. The Marketplace Caddy action deploys the route without a manual Caddy file edit.
+
+This package is prepared but not yet listed in the central Marketplace catalog. The linked TAK Portal repository is read-only from the current GitHub connection. The current CloudTAK plugin uses the build-time plugin API and therefore stays on TAK Portal's supported legacy install path; it does not claim runtime-bundle or no-rebuild behavior. Standalone development deployment remains documented in `VM-DEPLOY.md`.
 
 ## Current implementation
 
@@ -27,7 +29,9 @@ The plugin source is built into the CloudTAK API image using `WEB_PLUGINS`. The 
 - Guest links are bearer credentials. Protect the gateway data volume and use short-lived/test guest events for development.
 - Verify the MeshRelay v4.20 guest websocket path and Opus support against the target MeshRelay server build during dev testing.
 - Web browsers can pause hidden-page microphone/audio. Reliable background, lock-screen, or Bluetooth hardware PTT needs native/platform work.
-- Standard Marketplace plugin builds include the plugin bundle but not the gateway sidecar. Add Portal/InfraTAK orchestration before advertising one-button production deployment.
+- Run the package validation and origin-security tests before publishing a release. Then dev-test API session validation, all enabled sign-in methods, audio, PTT, persistence after gateway recreation, and both host/systemd and Docker Caddy routing.
+- The repository must be public for TAK Portal's current Git clone workflow, unless the Portal team later adds a supported private-plugin credential path. The central catalog entry must be merged by a TAK Portal maintainer.
+- The Marketplace package uses `chatter-gateway_chatter_gateway_data` so the existing standalone install retains its saved administrator configuration and volume-generated cookie key. A cookie key set only in an ignored standalone `.env` is not imported; affected browser devices must sign in again. Use one Chatter gateway per Docker host unless the volume naming is changed as part of a future multi-instance design.
 
 ## References
 

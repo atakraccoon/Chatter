@@ -1,5 +1,23 @@
 # Build CloudTAK with Chatter
 
+## TAK Portal Marketplace package
+
+The Marketplace package definition is in [`marketplace/tak-portal`](marketplace/tak-portal/README.md). It is prepared for the TAK Portal CloudTAK Marketplace, but it is not a live central catalog entry yet. TAK Portal maintainers must add `catalog-entry.json` to their `catalog/cloudtak-plugins.json` after Chatter is public.
+
+After that catalog change, the Marketplace install will clone one Chatter ref, copy the build-time web plugin into the CloudTAK checkout, build and start the gateway sidecar from the same ref, preserve `/data` in the `chatter-gateway_chatter_gateway_data` volume, and rebuild the CloudTAK API image. Use **Deploy To Caddy** on the Chatter card to let TAK Portal add the `/chatter` and `/chatter/*` routes and reload Caddy. Then use Chatter's system administrator panel to configure MeshRelay and the supported sign-in methods.
+
+The current plugin needs CloudTAK's build-time plugin API, so the catalog entry intentionally has no runtime `bundle` and uses TAK Portal's legacy install path. That path performs one CloudTAK rebuild; gateway and frontend still come from the same Chatter revision.
+
+Before publishing, run:
+
+```sh
+npm run test:marketplace
+npm run test:gateway-origin
+node --check gateway/server.mjs
+```
+
+For package-specific install checks, volume migration, and the Caddy health check, see [`marketplace/tak-portal/README.md`](marketplace/tak-portal/README.md).
+
 CloudTAK plugins are cloned and compiled into the `api` image at build time. Use the same CloudTAK source checkout and Docker Compose workflow that runs your deployment.
 
 ## 1. Prepare the Chatter repository
@@ -79,4 +97,4 @@ The user choices are MeshRelay agency/username/password, Authentik-backed MeshRe
 
 The plugin reads the callsign from CloudTAK Settings → Callsign & Device Preferences, shows the channels MeshRelay authorizes, and uses its floor-control protocol for PTT. The guest path uses MeshRelay's `/ws/guest` WebSocket and Opus wire format. Browser audio can be paused in the background; phone lock-screen PTT and physical volume-button support are not guaranteed by this web build.
 
-Changing the plugin frontend requires rebuilding the CloudTAK API image. Changing gateway code requires rebuilding the gateway container. Both images must use the same Chatter release. The standard `WEB_PLUGINS` setting only handles the CloudTAK plugin image; a future one-button Tak Portal Marketplace install needs an accompanying gateway deployment/upgrade hook and persistent volume management. Do not advertise it as a one-click complete install until that marketplace integration exists.
+Changing the plugin frontend requires rebuilding the CloudTAK API image. Changing gateway code requires rebuilding the gateway container. Both images must use the same Chatter release. `WEB_PLUGINS` handles only the CloudTAK plugin image; TAK Portal Marketplace can additionally install the gateway through the prepared host Compose overlay and deploy its Caddy route through the catalog action. That integration becomes available after the Chatter repository is public and the catalog entry is accepted into the central TAK Portal catalog.

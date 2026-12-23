@@ -1,0 +1,50 @@
+{
+  "id": "chatter",
+  "name": "Chatter",
+  "description": "MeshRelay push-to-talk voice inside CloudTAK, with MeshRelay, Authentik, and guest-event sign-in.",
+  "repo": "https://github.com/atakraccoon/Chatter.git",
+  "ref": "main",
+  "added": "2026-12-22",
+  "maintainer": "atakraccoon",
+  "web": {
+    "source": ".",
+    "dest": "chatter"
+  },
+  "exclude": [
+    "gateway",
+    "meshrelay",
+    "marketplace",
+    "server",
+    "README.md",
+    "BUILD.md",
+    "VM-DEPLOY.md",
+    "PROJECT-SCOPE.md"
+  ],
+  "composeFile": "marketplace/tak-portal/compose.plugin-chatter.yml",
+  "composeService": "chatter-gateway",
+  "sidecars": [
+    {
+      "dir": "gateway",
+      "service": "chatter-gateway",
+      "port": 8782
+    }
+  ],
+  "detect": [
+    "api/web/plugins/chatter/index.ts",
+    "app/plugins/chatter/index.ts"
+  ],
+  "additionalActions": [
+    {
+      "kind": "caddy",
+      "title": "Route Chatter through Caddy",
+      "text": "Marketplace starts the Chatter gateway and stores its administrator configuration in a persistent Docker volume. Deploy the same-origin /chatter route so the panel, OIDC handoff, and WebSocket audio all reach the gateway.",
+      "instructions": [
+        "After Marketplace installs Chatter, use Deploy To Caddy on this card. TAK Portal adapts the gateway address for Docker Caddy or host/systemd Caddy, applies the route, validates the Caddyfile, and reloads Caddy.",
+        "The route preserves /chatter paths and WebSocket upgrades. Do not add a separate manual Caddy include.",
+        "Open https://YOUR_CLOUDTAK_HOST/chatter/healthz and confirm it returns {\"status\":\"ready\"}.",
+        "Then open Chatter as a CloudTAK system administrator and configure MeshRelay, sign-in methods, and guest events in the Chatter panel."
+      ],
+      "snippet": "(cloudtak_chatter) {\n\t@cloudtak_chatter path /chatter /chatter/*\n\thandle @cloudtak_chatter {\n\t\treverse_proxy cloudtak-plugin-chatter-sidecar:8782\n\t}\n}"
+    }
+  ]
+}
