@@ -250,8 +250,15 @@ onMounted(() => {
                             class='signin-method'
                             aria-labelledby='native-signin-title'
                         >
-                            <h4 id='native-signin-title'>MeshRelay account</h4>
-                            <label for='meshrelay-agency' class='form-label'>Agency</label>
+                            <h4 id='native-signin-title'>
+                                MeshRelay account
+                            </h4>
+                            <label
+                                for='meshrelay-agency'
+                                class='form-label'
+                            >
+                                Agency
+                            </label>
                             <input
                                 id='meshrelay-agency'
                                 v-model='nativeAgency'
@@ -259,7 +266,12 @@ onMounted(() => {
                                 autocomplete='organization'
                                 :disabled='busy'
                             >
-                            <label for='meshrelay-username' class='form-label'>Username</label>
+                            <label
+                                for='meshrelay-username'
+                                class='form-label'
+                            >
+                                Username
+                            </label>
                             <input
                                 id='meshrelay-username'
                                 v-model='nativeUsername'
@@ -267,7 +279,12 @@ onMounted(() => {
                                 autocomplete='username'
                                 :disabled='busy'
                             >
-                            <label for='meshrelay-password' class='form-label'>Password</label>
+                            <label
+                                for='meshrelay-password'
+                                class='form-label'
+                            >
+                                Password
+                            </label>
                             <div class='password-entry'>
                                 <input
                                     id='meshrelay-password'
@@ -312,8 +329,15 @@ onMounted(() => {
                             class='signin-method'
                             aria-labelledby='guest-signin-title'
                         >
-                            <h4 id='guest-signin-title'>Guest event</h4>
-                            <label for='chatter-guest-event' class='form-label'>Event</label>
+                            <h4 id='guest-signin-title'>
+                                Guest event
+                            </h4>
+                            <label
+                                for='chatter-guest-event'
+                                class='form-label'
+                            >
+                                Event
+                            </label>
                             <select
                                 id='chatter-guest-event'
                                 v-model='selectedGuestEventId'
@@ -328,7 +352,12 @@ onMounted(() => {
                                     {{ event.label }}
                                 </option>
                             </select>
-                            <label for='chatter-guest-name' class='form-label'>Name shown to the event</label>
+                            <label
+                                for='chatter-guest-name'
+                                class='form-label'
+                            >
+                                Name shown to the event
+                            </label>
                             <input
                                 id='chatter-guest-name'
                                 v-model='guestName'
@@ -345,7 +374,9 @@ onMounted(() => {
                             >
                                 {{ busy ? 'Joining event…' : 'Join as guest' }}
                             </button>
-                            <p class='form-hint'>MeshRelay limits which channels guests can see and use.</p>
+                            <p class='form-hint'>
+                                MeshRelay limits which channels guests can see and use.
+                            </p>
                         </section>
 
                         <div
@@ -586,8 +617,15 @@ onMounted(() => {
                     <span class='settings-state'>Server settings</span>
                 </summary>
                 <div class='details-content admin-settings-form'>
-                    <p class='form-hint'>These settings are saved by the Chatter gateway and apply to everyone using this CloudTAK server.</p>
-                    <label for='chatter-meshrelay-host' class='form-label'>MeshRelay server host</label>
+                    <p class='form-hint'>
+                        These settings are saved by the Chatter gateway and apply to everyone using this CloudTAK server.
+                    </p>
+                    <label
+                        for='chatter-meshrelay-host'
+                        class='form-label'
+                    >
+                        MeshRelay server host
+                    </label>
                     <input
                         id='chatter-meshrelay-host'
                         v-model='adminSettings.meshRelayHost'
@@ -596,7 +634,12 @@ onMounted(() => {
                         autocomplete='url'
                         :disabled='adminSettingsBusy'
                     >
-                    <label for='chatter-meshrelay-port' class='form-label'>MeshRelay UDP port</label>
+                    <label
+                        for='chatter-meshrelay-port'
+                        class='form-label'
+                    >
+                        MeshRelay UDP port
+                    </label>
                     <input
                         id='chatter-meshrelay-port'
                         v-model.number='adminSettings.meshRelayPort'
@@ -606,7 +649,12 @@ onMounted(() => {
                         class='form-control chatter-control'
                         :disabled='adminSettingsBusy'
                     >
-                    <label for='chatter-meshrelay-fingerprint' class='form-label'>Pinned MeshRelay server fingerprint</label>
+                    <label
+                        for='chatter-meshrelay-fingerprint'
+                        class='form-label'
+                    >
+                        Pinned MeshRelay server fingerprint
+                    </label>
                     <input
                         id='chatter-meshrelay-fingerprint'
                         v-model='adminSettings.meshRelayServerFingerprint'
@@ -617,7 +665,12 @@ onMounted(() => {
                         spellcheck='false'
                         :disabled='adminSettingsBusy'
                     >
-                    <label for='chatter-meshrelay-enroll-url' class='form-label'>MeshRelay enrollment page for Authentik</label>
+                    <label
+                        for='chatter-meshrelay-enroll-url'
+                        class='form-label'
+                    >
+                        MeshRelay enrollment page for Authentik
+                    </label>
                     <input
                         id='chatter-meshrelay-enroll-url'
                         v-model='adminSettings.meshRelayEnrollUrl'
@@ -630,15 +683,30 @@ onMounted(() => {
                     <fieldset class='admin-methods'>
                         <legend>Allow these sign-in options</legend>
                         <label class='form-check'>
-                            <input v-model='adminSettings.methods.native' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
+                            <input
+                                v-model='adminSettings.methods.native'
+                                type='checkbox'
+                                class='form-check-input'
+                                :disabled='adminSettingsBusy'
+                            >
                             <span class='form-check-label'>MeshRelay agency, username, and password</span>
                         </label>
                         <label class='form-check'>
-                            <input v-model='adminSettings.methods.oidc' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
+                            <input
+                                v-model='adminSettings.methods.oidc'
+                                type='checkbox'
+                                class='form-check-input'
+                                :disabled='adminSettingsBusy'
+                            >
                             <span class='form-check-label'>Authentik organization sign-in</span>
                         </label>
                         <label class='form-check'>
-                            <input v-model='adminSettings.methods.guest' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
+                            <input
+                                v-model='adminSettings.methods.guest'
+                                type='checkbox'
+                                class='form-check-input'
+                                :disabled='adminSettingsBusy'
+                            >
                             <span class='form-check-label'>Guest events</span>
                         </label>
                     </fieldset>
@@ -646,7 +714,9 @@ onMounted(() => {
                     <div class='guest-event-admin-list'>
                         <div class='section-heading'>
                             <div>
-                                <p class='chatter-eyebrow'>Guest access</p>
+                                <p class='chatter-eyebrow'>
+                                    Guest access
+                                </p>
                                 <h4>MeshRelay event links</h4>
                             </div>
                             <button
@@ -658,13 +728,20 @@ onMounted(() => {
                                 Add event
                             </button>
                         </div>
-                        <p class='form-hint'>Paste the complete HTTPS invite URL from the MeshRelay guest event QR code. Treat it like an event invitation.</p>
+                        <p class='form-hint'>
+                            Paste the complete HTTPS invite URL from the MeshRelay guest event QR code. Treat it like an event invitation.
+                        </p>
                         <div
                             v-for='(event, index) in adminSettings.guestEvents'
                             :key='event.id || index'
                             class='guest-event-admin-entry'
                         >
-                            <label :for='`chatter-guest-label-${index}`' class='form-label'>Display name</label>
+                            <label
+                                :for='`chatter-guest-label-${index}`'
+                                class='form-label'
+                            >
+                                Display name
+                            </label>
                             <input
                                 :id='`chatter-guest-label-${index}`'
                                 v-model='event.label'
@@ -672,7 +749,12 @@ onMounted(() => {
                                 maxlength='80'
                                 :disabled='adminSettingsBusy'
                             >
-                            <label :for='`chatter-guest-url-${index}`' class='form-label'>Guest invite URL</label>
+                            <label
+                                :for='`chatter-guest-url-${index}`'
+                                class='form-label'
+                            >
+                                Guest invite URL
+                            </label>
                             <input
                                 :id='`chatter-guest-url-${index}`'
                                 v-model='event.url'

@@ -116,6 +116,14 @@ function normalizedGuestEvent(value) {
     return { id, label, url: parsed.toString() };
 }
 
+function hasControlCharacters(value) {
+    for (const character of value) {
+        const codePoint = character.codePointAt(0);
+        if (codePoint <= 0x1f || codePoint === 0x7f) return true;
+    }
+    return false;
+}
+
 function initialConfig() {
     const enrollUrl = normalizedEnrollUrl(process.env.MESHRELAY_ENROLL_URL || '');
     const meshRelayHost = normalizedMeshRelayHost(process.env.MESHRELAY_HOST || '') || (() => {
@@ -437,7 +445,7 @@ async function verifyCloudTakSession(token) {
         throw new CloudTakSessionError(503, 'CloudTAK returned an unreadable identity response.');
     }
     const cloudTakUsername = profile?.username;
-    if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || /[\u0000-\u001f\u007f]/u.test(cloudTakUsername)) {
+    if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || hasControlCharacters(cloudTakUsername)) {
         throw new CloudTakSessionError(401, 'CloudTAK did not return an active user identity. Sign in again.');
     }
     return {
