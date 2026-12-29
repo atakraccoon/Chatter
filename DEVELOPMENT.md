@@ -1,0 +1,69 @@
+# Development and release gates
+
+## Runtime build
+
+This development candidate can be built without fetching the runtime npm
+dependencies using Node.js 24's experimental type stripping and internal parser:
+
+```sh
+npm --prefix runtime run build:offline
+node runtime/verify-bundle.mjs
+python3 scripts/package-runtime-guided.py
+```
+
+The result is under `runtime/dist/`. The offline builder uses unstable Node
+internals, so pin and test the Node version. The official `@tak-ps/plugin`
+builder is another route but has not been verified against this candidate; its
+full dependency lockfile and license inventory are still needed. Do not publish
+artifacts from a different builder without repeating compatibility and notice
+checks. Never commit runtime artifacts or credentials to source history.
+
+## Automated checks
+
+With the gateway's locked npm dependency installed and the runtime bundle built:
+
+```sh
+npm ci --prefix gateway --ignore-scripts
+node --test gateway/test/*.test.mjs tests/*.test.mjs
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+node runtime/verify-bundle.mjs
+```
+
+Python installer tests require PyYAML. These tests include mocks and do not
+replace a live InfraTAK, CloudTAK, MeshRelay and mobile-device test.
+
+## Before public release
+
+- Test a newcomer installation on a clean host and verify the matching plugin,
+  gateway, Caddy consent, persistence, recovery and upgrade/rollback.
+- Test two-way account and guest audio, channels, PTT, output selection,
+  interruptions and privacy on web, stock Android and stock iOS. Record exact
+  versions and publish only the combinations actually verified.
+- Review the private repository's entire Git history and release assets for
+  credentials and private metadata. Old history contains a deployment hostname;
+  removing it from the latest files does not remove it from old commits. A
+  history rewrite needs a deliberate owner decision and collaborator plan.
+- Confirm the provenance, full source and notices of the exact bundled Opus
+  decoder and all dependencies of the actual release build. The vendored JS is
+  prebuilt; the precise upstream codec build inputs still need verification.
+- Confirm CloudTAK token-expiry/revocation behavior in a live deployment. The
+  gateway checks the same token every minute, closing on an explicit 401/403 or
+  identity change. During API outages it retries; stateless tokens may remain
+  valid until expiry. Test active voice during logout and renewal.
+- Run independent security review and resource/exhaustion testing. The
+  gateway accepts unauthenticated WebSocket upgrades before the first message
+  and has a timeout but no global connection cap. Production proxy protections
+  and limits need review.
+- Prepare tagged release assets, checksums, a private security reporting path,
+  supported versions and release notes. Do not mark this development candidate
+  as public-ready until its gates pass.
+
+## Release layout references
+
+The official [CloudTAK plugin sample](https://github.com/dfpc-coe/CloudTAK-Plugin-Sample)
+uses an uploaded runtime `.tar.gz` and per-client plugin activation. The
+[D4H personnel plugin](https://github.com/clptak/cloudtak-plugin-d4h-personnel/releases)
+publishes a versioned plugin archive as a GitHub Release asset and documents
+its separate server installation. Chatter follows the same simple download
+pattern, while its separate gateway has its own guided installer. D4H's server
+routes and rebuild instructions do not apply to Chatter.

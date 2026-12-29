@@ -4,6 +4,9 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID }
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
+import { cloudTakMobileOrigin, isSameCloudTakOrigin, mobileHttpRoute } from './request-origin.mjs';
+import { MobileEnrollments } from './mobile-enrollment.mjs';
+import { monitorCloudTakSession } from './session-monitor.mjs';
 import {
     authenticate,
     createAudioPacket,
@@ -18,12 +21,13 @@ import {
 } from './mrs1.mjs';
 
 const port = Number(process.env.CHATTER_GATEWAY_PORT || 8080);
-const allowedOrigin = process.env.CHATTER_ALLOWED_ORIGIN;
+const allowedOrigin = process.env.CHATTER_ALLOWED_ORIGIN || '';
 const cloudTakApiOrigin = process.env.CLOUDTAK_API_ORIGIN || allowedOrigin;
 const dataDirectory = process.env.CHATTER_DATA_DIR || '/data';
 const configPath = `${dataDirectory}/chatter-config.json`;
 const cookieKeyPath = `${dataDirectory}/device-cookie-key`;
 const loginPath = '/chatter/ws';
+const mobileLoginPath = '/chatter/mobile/ws';
 const legacyDeviceCookieName = 'chatter_device';
 const deviceCookieNamePrefix = 'chatter_device_';
 const enrollmentCookieNamePrefix = 'chatter_enrollment_';
@@ -33,6 +37,7 @@ const nativeLoginWindowMs = 10 * 60 * 1000;
 const nativeLoginFailureLimit = 8;
 const pendingNativeSessions = new Map();
 const nativeLoginFailures = new Map();
+const mobileEnrollments = new MobileEnrollments();
 let runtimeConfig;
 let deviceCookieKey;
 let deviceCookieEncryptionKey;
@@ -53,8 +58,11 @@ function isExactHttpsOrigin(value) {
         return false;
     }
 }
-if (!isExactHttpsOrigin(allowedOrigin)) {
+if (allowedOrigin && !isExactHttpsOrigin(allowedOrigin)) {
     throw new Error('CHATTER_ALLOWED_ORIGIN must be the exact HTTPS CloudTAK origin');
+}
+if (!cloudTakApiOrigin) {
+    throw new Error('Set CLOUDTAK_API_ORIGIN when CHATTER_ALLOWED_ORIGIN is not pinned');
 }
 try {
     const apiOrigin = new URL(cloudTakApiOrigin);
@@ -97,6 +105,13 @@ function normalizedMeshRelayHost(value) {
     }
 }
 
+function normalizedCallsignPrompt(value) {
+    const prompt = typeof value === 'string' ? value.trim() : '';
+    if (!prompt) return 'Callsign';
+    if (prompt.length > 48 || hasControlCharacters(prompt)) return 'Callsign';
+    return prompt;
+}
+
 function normalizedGuestEvent(value) {
     if (!value || typeof value !== 'object') return undefined;
     const label = typeof value.label === 'string' ? value.label.trim() : '';
@@ -114,6 +129,14 @@ function normalizedGuestEvent(value) {
         ? value.id
         : randomBytes(10).toString('hex');
     return { id, label, url: parsed.toString() };
+}
+
+function hasControlCharacters(value) {
+    for (const character of value) {
+        const codePoint = character.codePointAt(0);
+        if (codePoint <= 0x1f || codePoint === 0x7f) return true;
+    }
+    return false;
 }
 
 function initialConfig() {
@@ -134,6 +157,8 @@ function initialConfig() {
         meshRelayPort: Number.isInteger(configuredPort) && configuredPort > 0 && configuredPort <= 65535 ? configuredPort : 5000,
         meshRelayServerFingerprint: fingerprint,
         meshRelayEnrollUrl: enrollUrl,
+        callsignMode: process.env.CHATTER_CALLSIGN_MODE === 'user' ? 'user' : 'cloudtak',
+        callsignPrompt: normalizedCallsignPrompt(process.env.CHATTER_CALLSIGN_PROMPT),
         methods: {
             native: process.env.CHATTER_ENABLE_NATIVE_LOGIN !== 'false',
             oidc: process.env.CHATTER_ENABLE_OIDC !== 'false',
@@ -157,6 +182,8 @@ function validRuntimeConfig(value) {
             ? value.meshRelayServerFingerprint.toLowerCase()
             : '',
         meshRelayEnrollUrl: normalizedEnrollUrl(value.meshRelayEnrollUrl || ''),
+        callsignMode: value.callsignMode === 'user' ? 'user' : 'cloudtak',
+        callsignPrompt: normalizedCallsignPrompt(value.callsignPrompt),
         methods: {
             native: value.methods?.native === true,
             oidc: value.methods?.oidc === true,
@@ -236,6 +263,10 @@ const enrollCompleteHtml = `<!doctype html>
 <main><h1>Connecting MeshRelay to Chatter</h1><p id="handoff-status" role="status" aria-live="polite">Checking the one-time enrollment code…</p></main>
 </body>
 </html>`;
+const enrollMobileHtml = enrollCompleteHtml.replace(
+    '<body>',
+    '<body data-chatter-mobile-launch>'
+);
 
 function sendJson(response, status, value, extraHeaders = {}) {
     response.writeHead(status, {
@@ -282,9 +313,12 @@ function encryptDeviceCookie(device) {
 }
 
 function decryptDeviceCookie(cookieHeader, cloudTakUsername) {
+    return decryptDevice(cookieValue(cookieHeader, deviceCookieName(cloudTakUsername)), cloudTakUsername, false);
+}
+
+function decryptDevice(encoded, cloudTakUsername, mobile) {
     const cookieName = deviceCookieName(cloudTakUsername);
-    const encoded = cookieValue(cookieHeader, cookieName);
-    if (!encoded || encoded.length > 2048) return undefined;
+    if (typeof encoded !== 'string' || !encoded || encoded.length > 2048) return undefined;
     try {
         const bytes = Buffer.from(encoded, 'base64url');
         if (bytes.length < 30) return undefined;
@@ -300,6 +334,7 @@ function decryptDeviceCookie(cookieHeader, cloudTakUsername) {
             || typeof device?.username !== 'string'
             || typeof device?.credential !== 'string'
             || (device?.authMethod !== 'oidc' && device?.authMethod !== 'native')
+            || (mobile ? device.transport !== 'mobile' || !(device.expiresAt > Date.now()) : device.transport !== undefined)
             || device?.meshRelayHost !== runtimeConfig.meshRelayHost
             || device?.meshRelayPort !== runtimeConfig.meshRelayPort
             || device?.meshRelayFingerprint !== runtimeConfig.meshRelayServerFingerprint
@@ -308,6 +343,27 @@ function decryptDeviceCookie(cookieHeader, cloudTakUsername) {
     } catch {
         return undefined;
     }
+}
+
+function sendSavedDevice(response, device, mobile, cookies = []) {
+    if (mobile) {
+        sendJson(response, 200, {
+            status: 'ready',
+            deviceAvailable: true,
+            agency: device.agency,
+            username: device.username,
+            deviceToken: encryptDeviceCookie({ ...device, transport: 'mobile', expiresAt: Date.now() + deviceCookieMaxAge * 1000 })
+        });
+        return;
+    }
+    sendJson(response, 200, {
+        status: 'ready',
+        deviceAvailable: true,
+        agency: device.agency,
+        username: device.username
+    }, {
+        'set-cookie': [setDeviceCookieHeader(device.cloudTakUsername, device), ...cookies]
+    });
 }
 
 async function readJsonBody(request, limit = 4096) {
@@ -403,7 +459,7 @@ class CloudTakSessionError extends Error {
 }
 
 async function verifyCloudTakSession(token) {
-    if (typeof token !== 'string' || token.length < 16 || token.length > 8192 || /[\r\n\0]/u.test(token)) {
+    if (typeof token !== 'string' || token.length < 16 || token.length > 8192 || hasControlCharacters(token)) {
         throw new CloudTakSessionError(401, 'Sign in to CloudTAK again before using Chatter.');
     }
     let response;
@@ -437,14 +493,37 @@ async function verifyCloudTakSession(token) {
         throw new CloudTakSessionError(503, 'CloudTAK returned an unreadable identity response.');
     }
     const cloudTakUsername = profile?.username;
-    if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || /[\u0000-\u001f\u007f]/u.test(cloudTakUsername)) {
+    if (typeof cloudTakUsername !== 'string' || !cloudTakUsername || cloudTakUsername.length > 256 || hasControlCharacters(cloudTakUsername)) {
         throw new CloudTakSessionError(401, 'CloudTAK did not return an active user identity. Sign in again.');
     }
+    const rawCallsign = typeof profile?.tak_callsign === 'string'
+        ? profile.tak_callsign
+        : typeof profile?.callsign === 'string' ? profile.callsign : '';
+    const cloudTakCallsign = rawCallsign.trim();
     return {
         cloudTakUsername,
+        cloudTakCallsign: cloudTakCallsign.length <= 64 && !hasControlCharacters(cloudTakCallsign) ? cloudTakCallsign : '',
         systemAdmin: profile?.system_admin === true || profile?.system_admin === 1 || profile?.system_admin === 'true'
             || profile?.isSystemAdmin === true || profile?.is_system_admin === true
     };
+}
+
+function resolveSessionCallsign(cloudTakUser, enteredCallsign) {
+    const selectedCallsign = runtimeConfig.callsignMode === 'cloudtak'
+        ? cloudTakUser.cloudTakCallsign
+        : enteredCallsign;
+    if (!selectedCallsign) {
+        throw new Error(runtimeConfig.callsignMode === 'cloudtak'
+            ? 'Set a CloudTAK callsign in CloudTAK Settings before connecting to MeshRelay.'
+            : `Enter a ${runtimeConfig.callsignPrompt.toLowerCase()} before connecting to MeshRelay.`);
+    }
+    try {
+        return validateCallsign(selectedCallsign);
+    } catch {
+        throw new Error(runtimeConfig.callsignMode === 'cloudtak'
+            ? 'The CloudTAK callsign is invalid for MeshRelay. Update it in CloudTAK Settings.'
+            : `The ${runtimeConfig.callsignPrompt.toLowerCase()} is invalid for MeshRelay.`);
+    }
 }
 
 function cloudTakTokenFromRequest(request) {
@@ -486,7 +565,11 @@ function publicConfig(savedDevice, legacyDeviceNeedsReenrollment, systemAdmin) {
     const savedMethodEnabled = savedDevice && enabledMethods()[savedDevice.authMethod] === true;
     return {
         configured: meshRelayConfigured(),
+        gatewayProtocol: 'chatter-runtime/1',
+        capabilities: ['manual-enrollment-v1'],
         methods: enabledMethods(),
+        callsignMode: runtimeConfig.callsignMode,
+        callsignPrompt: runtimeConfig.callsignPrompt,
         meshRelayEnrollUrl: enabledMethods().oidc ? runtimeConfig.meshRelayEnrollUrl : '',
         guestEvents: enabledMethods().guest
             ? runtimeConfig.guestEvents.map(({ id, label }) => ({ id, label }))
@@ -505,14 +588,15 @@ function adminConfigPayload() {
         meshRelayPort: runtimeConfig.meshRelayPort,
         meshRelayServerFingerprint: runtimeConfig.meshRelayServerFingerprint,
         meshRelayEnrollUrl: runtimeConfig.meshRelayEnrollUrl,
+        callsignMode: runtimeConfig.callsignMode,
+        callsignPrompt: runtimeConfig.callsignPrompt,
         methods: { ...runtimeConfig.methods },
         guestEvents: runtimeConfig.guestEvents.map((event) => ({ ...event }))
     };
 }
 
-async function requireSameOriginJson(request, response, errorMessage) {
-    if (request.headers.origin !== allowedOrigin
-        || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
+function requireSameOriginJson(request, response, errorMessage, mobile = false) {
+    if (!(mobile ? cloudTakMobileOrigin(request) : isSameCloudTakOrigin(request, allowedOrigin))) {
         sendJson(response, 403, { message: errorMessage });
         return false;
     }
@@ -521,6 +605,18 @@ async function requireSameOriginJson(request, response, errorMessage) {
         return false;
     }
     return true;
+}
+
+function meshRelayBinding() {
+    return {
+        meshRelayHost: runtimeConfig.meshRelayHost,
+        meshRelayPort: runtimeConfig.meshRelayPort,
+        meshRelayFingerprint: runtimeConfig.meshRelayServerFingerprint
+    };
+}
+
+function enrollmentBinding() {
+    return JSON.stringify([runtimeConfig.meshRelayEnrollUrl, meshRelayBinding()]);
 }
 
 async function requireSystemAdmin(request, response) {
@@ -559,16 +655,62 @@ function parseAdminConfig(body) {
         oidc: body?.methods?.oidc === true,
         guest: body?.methods?.guest === true && guestEvents.length > 0
     };
+    const callsignMode = body?.callsignMode === 'user' ? 'user' : body?.callsignMode === 'cloudtak' || body?.callsignMode === undefined ? 'cloudtak' : '';
+    if (!callsignMode) throw new Error('Choose whether Chatter uses the CloudTAK callsign or a user-entered callsign.');
+    const callsignPrompt = typeof body?.callsignPrompt === 'string' ? body.callsignPrompt.trim() : '';
+    if (callsignPrompt.length > 48 || hasControlCharacters(callsignPrompt)) {
+        throw new Error('The callsign prompt must be 48 characters or fewer and contain no line breaks or control characters.');
+    }
     if (!host && meshRelayEnrollUrl) host = normalizedMeshRelayHost(new URL(meshRelayEnrollUrl).hostname);
     if ((methods.native || methods.oidc) && (!host || !rawFingerprint)) {
         throw new Error('Add the MeshRelay UDP host and its pinned fingerprint before enabling account sign-in.');
     }
     if (methods.oidc && !meshRelayEnrollUrl) throw new Error('Add the MeshRelay /enroll URL before enabling organization sign-in.');
-    return { meshRelayHost: host, meshRelayPort, meshRelayServerFingerprint: rawFingerprint, meshRelayEnrollUrl, methods, guestEvents };
+    return {
+        meshRelayHost: host,
+        meshRelayPort,
+        meshRelayServerFingerprint: rawFingerprint,
+        meshRelayEnrollUrl,
+        callsignMode,
+        callsignPrompt: normalizedCallsignPrompt(callsignPrompt),
+        methods,
+        guestEvents
+    };
 }
 
 const http = createServer((request, response) => {
-    if (request.method === 'GET' && request.url === '/healthz') {
+    const mobile = request.url?.startsWith('/chatter/mobile/') === true;
+    let route = request.url;
+    if (mobile) {
+        const access = mobileHttpRoute(route);
+        const origin = cloudTakMobileOrigin(request);
+        if (!access || !origin) {
+            sendJson(response, access ? 403 : 404, { message: 'This Chatter route is reserved for the CloudTAK mobile app.' });
+            return;
+        }
+        response.setHeader('access-control-allow-origin', origin);
+        response.setHeader('vary', 'Origin');
+        if (request.method === 'OPTIONS') {
+            response.writeHead(204, {
+                'access-control-allow-methods': access.methods.join(', '),
+                'access-control-allow-headers': 'Authorization, Content-Type, X-Chatter-Device',
+                'access-control-max-age': '600'
+            });
+            response.end();
+            return;
+        }
+        if (!access.methods.includes(request.method)) {
+            sendJson(response, 405, { message: 'Method not allowed.' });
+            return;
+        }
+        route = access.url;
+    }
+
+    if (request.method === 'GET' && (route === '/healthz' || route === '/chatter/healthz')) {
+        if (route === '/chatter/healthz') {
+            sendJson(response, 200, { status: 'ready' });
+            return;
+        }
         const methods = enabledMethods();
         sendJson(response, 200, {
             status: 'ready',
@@ -577,7 +719,7 @@ const http = createServer((request, response) => {
         });
         return;
     }
-    if (request.method === 'GET' && request.url === '/chatter/ptt-audio-worklet.js') {
+    if (request.method === 'GET' && route === '/chatter/ptt-audio-worklet.js') {
         response.writeHead(200, {
             'content-type': 'text/javascript; charset=utf-8',
             'cache-control': 'no-cache',
@@ -587,23 +729,27 @@ const http = createServer((request, response) => {
         response.end(audioWorkletScript);
         return;
     }
-    if (request.method === 'GET' && request.url === '/chatter/config') {
+    if (request.method === 'GET' && route === '/chatter/config') {
         void (async () => {
             try {
                 const user = await cloudTakUserFromRequest(request);
                 const cloudTakUsername = user.cloudTakUsername;
-                const savedDevice = decryptDeviceCookie(request.headers.cookie, cloudTakUsername);
-                const legacyDeviceNeedsReenrollment = hasCookieValue(request.headers.cookie, legacyDeviceCookieName);
-                sendJson(response, 200, publicConfig(savedDevice, legacyDeviceNeedsReenrollment, user.systemAdmin), {
-                    'set-cookie': [...clearLegacyCookieHeaders(), clearLegacyEnrollmentCookieHeader()]
-                });
+                const savedDevice = mobile
+                    ? decryptDevice(request.headers['x-chatter-device'], cloudTakUsername, true)
+                    : decryptDeviceCookie(request.headers.cookie, cloudTakUsername);
+                const legacyDeviceNeedsReenrollment = !mobile && hasCookieValue(request.headers.cookie, legacyDeviceCookieName);
+                const headers = mobile ? {} : { 'set-cookie': [...clearLegacyCookieHeaders(), clearLegacyEnrollmentCookieHeader()] };
+                sendJson(response, 200, {
+                    ...publicConfig(savedDevice, legacyDeviceNeedsReenrollment, user.systemAdmin),
+                    ...(mobile ? { cloudTakUsername, cloudTakCallsign: user.cloudTakCallsign } : {})
+                }, headers);
             } catch (error) {
                 sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
             }
         })();
         return;
     }
-    if (request.method === 'GET' && request.url === '/chatter/admin/config') {
+    if (request.method === 'GET' && route === '/chatter/admin/config') {
         void (async () => {
             try {
                 await requireSystemAdmin(request, response);
@@ -615,9 +761,9 @@ const http = createServer((request, response) => {
         })();
         return;
     }
-    if (request.method === 'PUT' && request.url === '/chatter/admin/config') {
+    if (request.method === 'PUT' && route === '/chatter/admin/config') {
         void (async () => {
-            if (!(await requireSameOriginJson(request, response, 'Update Chatter settings from CloudTAK.'))) return;
+            if (!requireSameOriginJson(request, response, 'Update Chatter settings from CloudTAK.', mobile)) return;
             try {
                 await requireSystemAdmin(request, response);
                 if (response.headersSent) return;
@@ -640,7 +786,7 @@ const http = createServer((request, response) => {
         })();
         return;
     }
-    if (request.method === 'GET' && request.url === '/chatter/enroll/complete') {
+    if (request.method === 'GET' && (route === '/chatter/enroll/complete' || route === '/chatter/enroll/mobile')) {
         response.writeHead(200, {
             'content-type': 'text/html; charset=utf-8',
             'cache-control': 'no-store',
@@ -650,10 +796,10 @@ const http = createServer((request, response) => {
             'x-content-type-options': 'nosniff',
             'x-frame-options': 'DENY'
         });
-        response.end(enrollCompleteHtml);
+        response.end(route === '/chatter/enroll/mobile' ? enrollMobileHtml : enrollCompleteHtml);
         return;
     }
-    if (request.method === 'GET' && request.url === '/chatter/enroll-complete.js') {
+    if (request.method === 'GET' && route === '/chatter/enroll-complete.js') {
         response.writeHead(200, {
             'content-type': 'text/javascript; charset=utf-8',
             'cache-control': 'no-store',
@@ -663,19 +809,56 @@ const http = createServer((request, response) => {
         response.end(enrollCompleteScript);
         return;
     }
-    if (request.method === 'POST' && request.url === '/chatter/enrollment/start') {
+    if (request.method === 'POST' && (route === '/chatter/enroll/mobile/start' || route === '/chatter/enroll/mobile/complete')) {
         void (async () => {
-            if (request.headers.origin !== allowedOrigin
-                || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
-                sendJson(response, 403, { message: 'Start the MeshRelay organization sign-in from Chatter.' });
-                return;
-            }
-            if (String(request.headers['content-type'] || '').toLowerCase().split(';', 1)[0].trim() !== 'application/json') {
-                sendJson(response, 415, { message: 'Start enrollment from Chatter.' });
-                return;
-            }
+            if (!requireSameOriginJson(request, response, 'Continue MeshRelay enrollment from Chatter.')) return;
             try {
                 const body = await readJsonBody(request);
+                const enrollUrl = mobileEnrollments.enrollmentUrl(body?.ticket);
+                if (!enrollUrl || !enabledMethods().oidc || enrollUrl !== runtimeConfig.meshRelayEnrollUrl) {
+                    sendJson(response, 400, { message: 'The Chatter enrollment expired. Start again in CloudTAK.' });
+                    return;
+                }
+                if (route === '/chatter/enroll/mobile/start') {
+                    sendJson(response, 200, { enrollUrl });
+                    return;
+                }
+                const { agency, username, credential } = body;
+                if ([agency, username, credential].some((value) => typeof value !== 'string' || !value.trim()
+                    || value.length > 256 || hasControlCharacters(value))) {
+                    sendJson(response, 400, { message: 'MeshRelay did not return a valid one-time enrollment code.' });
+                    return;
+                }
+                if (!mobileEnrollments.complete(body.ticket, { agency, username, credential })) {
+                    sendJson(response, 400, { message: 'The Chatter enrollment expired. Start again in CloudTAK.' });
+                    return;
+                }
+                sendJson(response, 200, { status: 'complete' });
+            } catch {
+                sendJson(response, 400, { message: 'Chatter could not complete this enrollment. Try again in CloudTAK.' });
+            }
+        })();
+        return;
+    }
+    if (request.method === 'POST' && route === '/chatter/enrollment/start') {
+        void (async () => {
+            if (!requireSameOriginJson(request, response, 'Start the MeshRelay organization sign-in from Chatter.', mobile)) return;
+            try {
+                const body = await readJsonBody(request);
+                if (mobile) {
+                    const cloudTakUsername = await cloudTakUsernameFromRequest(request);
+                    if (!enabledMethods().oidc) {
+                        sendJson(response, 403, { message: 'MeshRelay organization sign-in is not enabled by your CloudTAK administrator.' });
+                        return;
+                    }
+                    const attempt = mobileEnrollments.start(cloudTakUsername, runtimeConfig.meshRelayEnrollUrl, enrollmentBinding());
+                    if (!attempt) {
+                        sendJson(response, 503, { message: 'Chatter has too many pending enrollments. Try again shortly.' });
+                        return;
+                    }
+                    sendJson(response, 200, attempt);
+                    return;
+                }
                 if (typeof body?.attemptId !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/u.test(body.attemptId)) {
                     sendJson(response, 400, { message: 'Chatter could not create a secure enrollment session. Try again.' });
                     return;
@@ -695,18 +878,9 @@ const http = createServer((request, response) => {
         })();
         return;
     }
-    if (request.method === 'POST' && request.url === '/chatter/device/claim') {
+    if (request.method === 'POST' && route === '/chatter/device/claim') {
         void (async () => {
-            if (request.headers.origin !== allowedOrigin
-                || (request.headers['sec-fetch-site'] && request.headers['sec-fetch-site'] !== 'same-origin')) {
-                sendJson(response, 403, { message: 'Start the MeshRelay organization sign-in from Chatter.' });
-                return;
-            }
-            if (String(request.headers['content-type'] || '').toLowerCase().split(';', 1)[0].trim() !== 'application/json') {
-                sendJson(response, 415, { message: 'Send the one-time MeshRelay code as JSON.' });
-                return;
-            }
-
+            if (!requireSameOriginJson(request, response, 'Start the MeshRelay organization sign-in from Chatter.', mobile)) return;
             let authenticatedSession;
             try {
                 const cloudTakUsername = await cloudTakUsernameFromRequest(request);
@@ -714,20 +888,31 @@ const http = createServer((request, response) => {
                 if (typeof body?.attemptId !== 'string' || !/^[A-Za-z0-9_-]{20,64}$/u.test(body.attemptId)) {
                     throw new Error('This MeshRelay enrollment expired. Start again from Chatter.');
                 }
-                const enrollmentState = decryptEnrollmentState(request.headers.cookie, body.attemptId);
-                if (!enrollmentState
-                    || enrollmentState.cloudTakUsername !== cloudTakUsername
-                    || enrollmentState.attemptId !== body?.attemptId) {
-                    throw new Error('This MeshRelay enrollment expired or belongs to another CloudTAK sign-in. Start again from Chatter.');
-                }
                 if (!enabledMethods().oidc) throw new Error('MeshRelay organization sign-in is not enabled by your CloudTAK administrator.');
+                let code = body;
+                if (mobile) {
+                    const result = mobileEnrollments.claim(body.attemptId, cloudTakUsername, enrollmentBinding());
+                    if (result.status === 'pending') {
+                        sendJson(response, 202, { status: 'pending' });
+                        return;
+                    }
+                    if (result.status !== 'complete') throw new Error('This MeshRelay enrollment expired. Start again from Chatter.');
+                    code = result.code;
+                } else {
+                    const enrollmentState = decryptEnrollmentState(request.headers.cookie, body.attemptId);
+                    if (!enrollmentState || enrollmentState.cloudTakUsername !== cloudTakUsername
+                        || enrollmentState.attemptId !== body.attemptId) {
+                        throw new Error('This MeshRelay enrollment expired or belongs to another CloudTAK sign-in. Start again from Chatter.');
+                    }
+                }
+                const binding = meshRelayBinding();
                 const result = await authenticate({
-                    host: runtimeConfig.meshRelayHost,
-                    port: runtimeConfig.meshRelayPort,
-                    serverFingerprint: runtimeConfig.meshRelayServerFingerprint,
-                    agency: body?.agency,
-                    username: body?.username,
-                    credential: body?.credential
+                    host: binding.meshRelayHost,
+                    port: binding.meshRelayPort,
+                    serverFingerprint: binding.meshRelayFingerprint,
+                    agency: code?.agency,
+                    username: code?.username,
+                    credential: code?.credential
                 });
                 authenticatedSession = result.session;
                 if (!result.deviceKey) {
@@ -735,28 +920,19 @@ const http = createServer((request, response) => {
                 }
                 const device = {
                     cloudTakUsername,
-                    agency: body.agency,
-                    username: body.username,
+                    agency: code.agency,
+                    username: code.username,
                     credential: result.deviceKey,
-                    meshRelayHost: runtimeConfig.meshRelayHost,
-                    meshRelayPort: runtimeConfig.meshRelayPort,
-                    meshRelayFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                    ...binding,
                     authMethod: 'oidc'
                 };
                 await authenticatedSession.close();
                 authenticatedSession = undefined;
-                sendJson(response, 200, {
-                    status: 'ready',
-                    agency: device.agency,
-                    username: device.username
-                }, {
-                    'set-cookie': [
-                        setDeviceCookieHeader(cloudTakUsername, device),
-                        ...clearLegacyCookieHeaders(),
-                        clearEnrollmentCookieHeader(body.attemptId),
-                        clearLegacyEnrollmentCookieHeader()
-                    ]
-                });
+                sendSavedDevice(response, device, mobile, [
+                    ...clearLegacyCookieHeaders(),
+                    clearEnrollmentCookieHeader(body.attemptId),
+                    clearLegacyEnrollmentCookieHeader()
+                ]);
             } catch (error) {
                 if (authenticatedSession) await authenticatedSession.close();
                 if (error instanceof CloudTakSessionError) {
@@ -770,9 +946,65 @@ const http = createServer((request, response) => {
         })();
         return;
     }
-    if (request.method === 'POST' && request.url === '/chatter/device/login') {
+    if (request.method === 'POST' && route === '/chatter/device/enroll-code') {
         void (async () => {
-            if (!(await requireSameOriginJson(request, response, 'Sign in from the Chatter panel.'))) return;
+            if (!requireSameOriginJson(request, response, 'Enter your MeshRelay enrollment code in Chatter.', mobile)) return;
+            let authenticatedSession;
+            let cloudTakUsername;
+            try {
+                cloudTakUsername = await cloudTakUsernameFromRequest(request);
+                const waitSeconds = nativeLoginRemainingWait(cloudTakUsername);
+                if (waitSeconds > 0) {
+                    sendJson(response, 429, { message: `Too many MeshRelay sign-in attempts. Wait ${waitSeconds} seconds and try again.` }, {
+                        'retry-after': String(waitSeconds)
+                    });
+                    return;
+                }
+                if (!enabledMethods().oidc) {
+                    sendJson(response, 403, { message: 'Organization sign-in is not enabled by your CloudTAK administrator.' });
+                    return;
+                }
+                const body = await readJsonBody(request, 4096);
+                const agency = typeof body?.agency === 'string' ? body.agency.trim() : '';
+                const username = typeof body?.username === 'string' ? body.username.trim() : '';
+                const credential = typeof body?.code === 'string' ? body.code.trim() : '';
+                if ([agency, username, credential].some((value) => !value || value.length > 256 || hasControlCharacters(value))) {
+                    throw new Error('Enter the agency, username, and one-time code shown by MeshRelay.');
+                }
+                const binding = meshRelayBinding();
+                const result = await authenticate({
+                    host: binding.meshRelayHost,
+                    port: binding.meshRelayPort,
+                    serverFingerprint: binding.meshRelayFingerprint,
+                    agency,
+                    username,
+                    credential
+                });
+                authenticatedSession = result.session;
+                if (!result.deviceKey) throw new Error('MeshRelay did not return a device key. Request a new one-time code.');
+                nativeLoginFailures.delete(cloudTakUsername);
+                await authenticatedSession.close();
+                authenticatedSession = undefined;
+                sendSavedDevice(response, {
+                    cloudTakUsername,
+                    agency,
+                    username,
+                    credential: result.deviceKey,
+                    ...binding,
+                    authMethod: 'oidc'
+                }, mobile, clearLegacyCookieHeaders());
+            } catch (error) {
+                if (authenticatedSession) await authenticatedSession.close();
+                if (cloudTakUsername && !(error instanceof CloudTakSessionError)) recordNativeLoginFailure(cloudTakUsername);
+                if (error instanceof CloudTakSessionError) sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
+                else sendJson(response, 401, { message: error instanceof Error ? error.message : 'MeshRelay enrollment failed.' });
+            }
+        })();
+        return;
+    }
+    if (request.method === 'POST' && route === '/chatter/device/login') {
+        void (async () => {
+            if (!requireSameOriginJson(request, response, 'Sign in from the Chatter panel.', mobile)) return;
             let authenticatedSession;
             let cloudTakUsername;
             try {
@@ -789,10 +1021,11 @@ const http = createServer((request, response) => {
                 if (typeof body?.password !== 'string' || body.password.length < 1 || Buffer.byteLength(body.password, 'utf8') > 1024) {
                     throw new Error('Enter your MeshRelay password.');
                 }
+                const binding = meshRelayBinding();
                 const result = await authenticate({
-                    host: runtimeConfig.meshRelayHost,
-                    port: runtimeConfig.meshRelayPort,
-                    serverFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                    host: binding.meshRelayHost,
+                    port: binding.meshRelayPort,
+                    serverFingerprint: binding.meshRelayFingerprint,
                     agency: body.agency,
                     username: body.username,
                     credential: body.password
@@ -805,19 +1038,12 @@ const http = createServer((request, response) => {
                         agency: typeof body.agency === 'string' ? body.agency.trim() : '',
                         username: typeof body.username === 'string' ? body.username.trim() : '',
                         credential: result.deviceKey,
-                        meshRelayHost: runtimeConfig.meshRelayHost,
-                        meshRelayPort: runtimeConfig.meshRelayPort,
-                        meshRelayFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                        ...binding,
                         authMethod: 'native'
                     };
                     await authenticatedSession.close();
                     authenticatedSession = undefined;
-                    sendJson(response, 200, {
-                        status: 'ready',
-                        deviceAvailable: true,
-                        agency: device.agency,
-                        username: device.username
-                    }, { 'set-cookie': setDeviceCookieHeader(cloudTakUsername, device) });
+                    sendSavedDevice(response, device, mobile);
                     return;
                 }
                 const sessionId = randomUUID();
@@ -826,9 +1052,8 @@ const http = createServer((request, response) => {
                     session: authenticatedSession,
                     agency: typeof body.agency === 'string' ? body.agency.trim() : '',
                     username: typeof body.username === 'string' ? body.username.trim() : '',
-                    meshRelayHost: runtimeConfig.meshRelayHost,
-                    meshRelayPort: runtimeConfig.meshRelayPort,
-                    meshRelayFingerprint: runtimeConfig.meshRelayServerFingerprint,
+                    ...binding,
+                    mobile,
                     authMethod: 'native',
                     expiresAt: Date.now() + 60_000
                 });
@@ -855,8 +1080,8 @@ const http = createServer((request, response) => {
         })();
         return;
     }
-    if (request.method === 'POST' && request.url === '/chatter/device/logout') {
-        if (request.headers.origin !== allowedOrigin) {
+    if (request.method === 'POST' && route === '/chatter/device/logout') {
+        if (!isSameCloudTakOrigin(request, allowedOrigin)) {
             sendJson(response, 403, { message: 'Sign-out request did not come from CloudTAK.' });
             return;
         }
@@ -937,8 +1162,10 @@ function guestAudioSender(packet) {
 }
 
 http.on('upgrade', (request, socket, head) => {
-    const origin = request.headers.origin;
-    if (request.url !== loginPath || origin !== allowedOrigin) {
+    const authorizedOrigin = request.url === mobileLoginPath
+        ? cloudTakMobileOrigin(request)
+        : request.url === loginPath && isSameCloudTakOrigin(request, allowedOrigin);
+    if (!authorizedOrigin) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
         return;
@@ -949,10 +1176,12 @@ http.on('upgrade', (request, socket, head) => {
 });
 
 webSockets.on('connection', (webSocket, request) => {
+    const mobile = request.url === mobileLoginPath;
     let handled = false;
     let gatewaySession;
     let guestSocket;
     let heartbeatTimer;
+    let stopCloudTakMonitor;
     let joinTimer;
     let pendingChannel;
     let pendingChannelTimer;
@@ -966,6 +1195,19 @@ webSockets.on('connection', (webSocket, request) => {
     let floorGranted = false;
     const observedPacketTypes = new Set();
     let inboundAudioSummaryLogged = false;
+    let browserPongReceived = true;
+    const browserHeartbeatTimer = setInterval(() => {
+        if (webSocket.readyState !== WebSocket.OPEN) return;
+        if (!browserPongReceived) {
+            webSocket.terminate();
+            return;
+        }
+        browserPongReceived = false;
+        webSocket.ping();
+    }, 25000);
+    webSocket.on('pong', () => {
+        browserPongReceived = true;
+    });
     const timer = setTimeout(() => {
         if (!handled) webSocket.close(1008, 'Send a sign-in request first');
     }, 10000);
@@ -1139,6 +1381,8 @@ webSockets.on('connection', (webSocket, request) => {
     };
     const stopSession = () => {
         guestSessionEnding = true;
+        stopCloudTakMonitor?.();
+        stopCloudTakMonitor = undefined;
         clearInterval(heartbeatTimer);
         clearTimeout(joinTimer);
         clearPendingChannel();
@@ -1318,8 +1562,27 @@ webSockets.on('connection', (webSocket, request) => {
             if (!connection || (connection.type !== 'connect' && connection.type !== 'guest-connect')) {
                 throw new Error('Send a Chatter connection request');
             }
-            const cloudTakUser = await verifyCloudTakSession(connection.cloudTakToken);
+            const cloudTakToken = connection.cloudTakToken;
+            const cloudTakUser = await verifyCloudTakSession(cloudTakToken);
             delete connection.cloudTakToken;
+            if (webSocket.readyState !== WebSocket.OPEN) return;
+            stopCloudTakMonitor = monitorCloudTakSession({
+                verify: verifyCloudTakSession,
+                token: cloudTakToken,
+                username: cloudTakUser.cloudTakUsername,
+                onInvalid: () => {
+                    if (webSocket.readyState !== WebSocket.OPEN) return;
+                    try {
+                        webSocket.send(JSON.stringify({
+                            type: 'session-error',
+                            message: 'Your CloudTAK session has expired. Sign in to CloudTAK again.'
+                        }));
+                    } finally {
+                        stopSession();
+                        webSocket.close(1008, 'CloudTAK session expired');
+                    }
+                }
+            });
             const enteredCallsign = typeof connection.callsign === 'string' ? connection.callsign.trim() : '';
             let agency;
             let username;
@@ -1328,7 +1591,7 @@ webSockets.on('connection', (webSocket, request) => {
                 if (!enabledMethods().guest) throw new Error('Guest event sign-in is not enabled by your CloudTAK administrator.');
                 const guestEvent = runtimeConfig.guestEvents.find((event) => event.id === connection.eventId);
                 if (!guestEvent) throw new Error('That MeshRelay guest event is no longer available. Ask your administrator to check the Chatter event list.');
-                sessionCallsign = validateCallsign(enteredCallsign);
+                sessionCallsign = resolveSessionCallsign(cloudTakUser, enteredCallsign);
                 startGuestSession(guestEvent, sessionCallsign);
                 webSocket.on('message', handleClientMessage);
                 return;
@@ -1337,13 +1600,18 @@ webSockets.on('connection', (webSocket, request) => {
             let existingSession;
             if (typeof connection.nativeSessionId === 'string') {
                 const pending = pendingNativeSessions.get(connection.nativeSessionId);
-                pendingNativeSessions.delete(connection.nativeSessionId);
-                if (pending && pending.expiresAt > Date.now() && pending.cloudTakUsername === cloudTakUser.cloudTakUsername) {
+                if (pending && pending.expiresAt > Date.now() && pending.mobile === mobile
+                    && pending.cloudTakUsername === cloudTakUser.cloudTakUsername) {
+                    pendingNativeSessions.delete(connection.nativeSessionId);
                     existingSession = pending;
+                    gatewaySession = pending.session;
                 }
                 if (!existingSession) throw new Error('Your MeshRelay sign-in expired. Enter your credentials again.');
             }
-            const device = decryptDeviceCookie(request.headers.cookie, cloudTakUser.cloudTakUsername);
+            const device = mobile
+                ? decryptDevice(connection.deviceToken, cloudTakUser.cloudTakUsername, true)
+                : decryptDeviceCookie(request.headers.cookie, cloudTakUser.cloudTakUsername);
+            delete connection.deviceToken;
             if (!existingSession && !device) {
                 throw new Error('Sign in with MeshRelay username and password or continue with organization sign-in first.');
             }
@@ -1356,7 +1624,7 @@ webSockets.on('connection', (webSocket, request) => {
                 throw new Error('Chatter MeshRelay settings changed during sign-in. Enter your credentials again.');
             }
             if (!enabledMethods()[authMethod]) throw new Error('This MeshRelay sign-in method has been disabled by your CloudTAK administrator. Sign in using an enabled option.');
-            sessionCallsign = validateCallsign(enteredCallsign || username);
+            sessionCallsign = resolveSessionCallsign(cloudTakUser, enteredCallsign);
             result = existingSession
                 ? { authenticated: true, message: 'MeshRelay account verified.', session: existingSession.session }
                 : await authenticate({
@@ -1368,6 +1636,10 @@ webSockets.on('connection', (webSocket, request) => {
                     credential: device.credential
                 });
             gatewaySession = result.session;
+            if (webSocket.readyState !== WebSocket.OPEN) {
+                stopSession();
+                return;
+            }
             gatewaySession.onPacket = (packet) => {
                 if (webSocket.readyState !== 1) return;
                 if (packet.length > 0 && !observedPacketTypes.has(packet[0])) {
@@ -1540,10 +1812,12 @@ webSockets.on('connection', (webSocket, request) => {
     });
 
     webSocket.on('close', () => {
+        clearInterval(browserHeartbeatTimer);
         clearTimeout(timer);
         stopSession();
     });
     webSocket.on('error', () => {
+        clearInterval(browserHeartbeatTimer);
         clearTimeout(timer);
         stopSession();
     });

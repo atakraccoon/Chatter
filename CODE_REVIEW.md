@@ -1,0 +1,74 @@
+# Runtime candidate review
+
+This is a development review, not an independent audit or a declaration that
+the beta is safe for production. Findings were reviewed against the local
+0.3.0-dev.5 source snapshot and the private repository's accessible history.
+
+## Addressed in the dev.6 candidate
+
+- The guided package previously hard-coded the dev.2 archive and checksum.
+  The package builder now requires matching installer and runtime versions and
+  embeds the generated runtime archive's hash in the packaged installer.
+- The runtime admin and user interfaces no longer show organization sign-in.
+  Existing backend routes and stored settings are retained; this is a UI change,
+  not a security control blocking direct calls to those routes.
+- Voice connections previously checked CloudTAK authorization only at socket
+  setup. The gateway now rechecks the same token every minute and closes the
+  socket when CloudTAK explicitly rejects it or reports a different username.
+  Tests cover the monitor and a mocked gateway/WebSocket revocation flow.
+- The old notices omitted the `puff` decompressor and upstream worker dependency.
+  The candidate includes their notices and the upstream decoder lockfile. Full
+  correspondence between the WASM binary and its exact source/toolchain
+  remains a release gate.
+
+## Open release gates
+
+1. **High — live token revocation semantics.** If CloudTAK is temporarily
+   unavailable the gateway retries rather than immediately ending voice. A
+   stateless token may continue to validate after UI logout until expiry. Test
+   actual logout, API failures, role changes, token renewal and transmit-stop
+   behavior against CloudTAK 14.10 before choosing a deployment policy.
+2. **High — repository history and privacy.** The private Git history contains
+   a deployment hostname in old commits and the latest commit records a personal
+   author email. Review history and decide whether to rewrite it before making
+   the repository public. Removing a value in a new commit does not remove it
+   from old commits. Rewriting history is disruptive and was not performed.
+3. **High — distribution provenance.** The runtime vendor file is a prebuilt
+   decoder. Confirm exact libopus, puff, compiler and build inputs, make the
+   corresponding source available, and inventory the actual release builder's
+   full resolved dependencies before claiming complete licensing coverage.
+4. **Medium — resource limits.** WebSocket upgrades occur before CloudTAK
+   authentication. The code has payload limits and an initial-message timeout,
+   but no global connection cap. Test concurrent use and set appropriate
+   proxy/server limits before exposing a public beta.
+5. **Medium — installation and device compatibility.** The dev.6 gateway,
+   fresh installer, actual two-way audio and SSO-disabled UI still need testing
+   with unmodified MeshRelay, CloudTAK 14.10, and stock iOS/Android clients.
+   This environment cannot run the target VM or actual mobile apps. Existing
+   installations need a separately verified gateway upgrade procedure.
+6. **Medium — reproducibility and build coverage.** The release candidate uses
+   an experimental Node 24 offline builder. The official plugin builder,
+   complete runtime npm lockfile and live CloudTAK lint/typecheck/build have not
+   been verified in this workspace. The Docker base tag is mutable; pin an
+   image digest for any published container and inventory its dependencies.
+7. **Medium — enrollment dependency.** Organization sign-in is hidden. The
+   developer VM previously used a MeshRelay CSP patch for self-enrollment, so
+   its success is not evidence that the same flow works on a stock server.
+
+## Secret scan scope
+
+A targeted pattern scan of the candidate plaintext files and 35 accessible
+commit diffs found no recognized private-key blocks, GitHub tokens, AWS access
+keys or long literal credentials. Fixture test tokens were identified as test
+data. Historical hostnames and commit-author email require the privacy decision
+above. Pattern scans are incomplete: binary artifacts, repository settings,
+other refs, deleted branches, releases, caches and unrecognized secrets still
+require review before publication. Any confirmed exposed credential should be
+rotated, even if later removed from history.
+
+## Test scope
+
+See the PR or release notes for the exact test run. Unit tests use simulated
+services and a local WebSocket fixture; they do not establish production audio,
+load behavior, iOS/Android permissions, or the correctness of every security
+boundary. Independent review and a fresh installation remain necessary.

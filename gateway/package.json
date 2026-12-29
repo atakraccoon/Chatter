@@ -1,11 +1,12 @@
 {
   "name": "cloudtak-chatter-gateway",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node server.mjs"
   },
   "dependencies": {
-    "ws": "^8.18.3"
+    "ws": "8.23.1"
   }
 }

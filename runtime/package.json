@@ -1,0 +1,22 @@
+{
+  "name": "chatter-mobile",
+  "version": "0.3.0-dev.6",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "description": "Chatter MeshRelay voice for the CloudTAK runtime plugin loader",
+  "scripts": {
+    "build": "cloudtak-plugin build",
+    "build:offline": "node --expose-internals ../scripts/build-runtime-offline.mjs"
+  },
+  "dependencies": {
+    "opus-decoder": "0.7.12"
+  },
+  "devDependencies": {
+    "@tak-ps/plugin": "^0.1.0",
+    "@tak-ps/vue-tabler": "^6.0.0",
+    "maplibre-gl": "^5.15.0",
+    "vue": "^3.5.26",
+    "vue-router": "^5.5.1"
+  }
+}

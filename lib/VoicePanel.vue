@@ -8,17 +8,28 @@ import {
     adminSettingsBusy,
     adminSettingsStatus,
     authenticated,
+    audioOutputBusy,
+    audioOutputPickerAvailable,
+    audioOutputSelectionSupported,
+    audioOutputs,
+    audioOutputStatus,
     audioStatus,
     busy,
     callsign,
+    callsignMode,
+    callsignPrompt,
     canPushToTalk,
+    canSignOut,
     changeMicrophone,
+    changeAudioOutput,
+    chooseAudioOutput,
     channels,
     clearState,
     configLoaded,
     connectToMeshRelay,
     currentChannel,
     deviceAvailable,
+    disableMicrophone,
     enableMicrophone,
     enrollmentUrl,
     floorGranted,
@@ -27,6 +38,8 @@ import {
     initializeChatterSession,
     microphoneBusy,
     microphoneEnabled,
+    microphoneStateDetail,
+    microphoneStateLabel,
     microphones,
     pendingChannel,
     pttDockPosition,
@@ -38,9 +51,10 @@ import {
     removeGuestEvent,
     selectedChannel,
     selectedMicrophone,
+    selectedAudioOutput,
     selectedGuestEventId,
     guestEvents,
-    guestName,
+    guestSessionActive,
     signInMethods,
     signInToGuestEvent,
     signInWithMeshRelay,
@@ -53,13 +67,22 @@ import {
     setPttDockPosition,
     setPttKeyCode,
     setPttMode,
+    userCallsign,
+    voiceConnectionLabel,
+    persistUserCallsign,
     switchChannel,
     username
 } from './chatter-session.js';
 import type { PttDockPosition, PttMode } from './chatter-session.js';
 import MenuTemplate from '../../../src/components/CloudTAK/util/MenuTemplate.vue';
 
-const joinedChannelName = computed(() => channels.value.find((channel) => channel.id === currentChannel.value)?.name || 'Waiting for channel');
+const outputIsListed = computed(() => audioOutputs.value.some((device) => device.deviceId === selectedAudioOutput.value));
+const currentChannelName = computed(() => channels.value.find((channel) => channel.id === currentChannel.value)?.name || 'Not joined');
+
+function onAudioOutputChange(event: Event): void {
+    if (event.target instanceof HTMLSelectElement) void changeAudioOutput(event.target.value);
+}
+
 const pttLabel = computed(() => {
     if (floorGranted.value) return 'Transmitting';
     if (floorRequesting.value) return 'Requesting floor';
@@ -102,6 +125,11 @@ const pttDockPositionLabel = computed(() => {
     return labels[pttDockPosition.value];
 });
 const pttModeLabel = computed(() => pttMode.value === 'toggle' ? 'Tap to toggle' : 'Press and hold');
+const showFloorStatus = computed(() => ![
+    'Hold the button to request the MeshRelay floor.',
+    'Push-to-talk is released.',
+    'The MeshRelay floor is idle.'
+].includes(floorStatus.value));
 const capturingPttKey = ref(false);
 const nativeAgency = ref('');
 const nativeUsername = ref('');
@@ -166,7 +194,7 @@ async function submitNativeSignIn(): Promise<void> {
 }
 
 function submitGuestSignIn(): void {
-    void signInToGuestEvent(selectedGuestEventId.value, guestName.value);
+    void signInToGuestEvent(selectedGuestEventId.value, userCallsign.value);
 }
 
 onMounted(() => {
@@ -195,6 +223,29 @@ onMounted(() => {
             class='chatter-panel cloudtak-panel'
             aria-label='Chatter voice controls'
         >
+            <div
+                class='chatter-privacy-status'
+                :class='{ "is-connected": authenticated }'
+                role='status'
+                aria-live='polite'
+            >
+                <strong>
+                    {{ voiceConnectionLabel }} · {{ microphoneStateLabel }}
+                </strong>
+                <p>
+                    {{ microphoneStateDetail }}
+                </p>
+                <button
+                    v-if='!authenticated && microphoneEnabled'
+                    type='button'
+                    class='btn btn-sm btn-outline-secondary'
+                    :disabled='microphoneBusy || audioOutputBusy'
+                    @click='disableMicrophone'
+                >
+                    Turn off microphone
+                </button>
+            </div>
+
             <div
                 class='chatter-session-status'
                 role='status'
@@ -234,13 +285,37 @@ onMounted(() => {
                         Choose an account sign-in or join a guest event configured by your CloudTAK administrator.
                     </p>
 
+                    <div
+                        v-if='callsignMode === "user"'
+                        class='signin-call-sign'
+                    >
+                        <label
+                            for='chatter-user-callsign'
+                            class='form-label'
+                        >
+                            {{ callsignPrompt }}
+                        </label>
+                        <input
+                            id='chatter-user-callsign'
+                            v-model='userCallsign'
+                            class='form-control chatter-control'
+                            autocomplete='nickname'
+                            maxlength='64'
+                            :disabled='busy'
+                            @change='persistUserCallsign'
+                        >
+                        <p class='form-hint'>
+                            MeshRelay will use this name on the voice channel. It is saved only in this browser.
+                        </p>
+                    </div>
+
                     <div class='signin-form'>
                         <button
                             v-if='deviceAvailable'
                             type='button'
                             class='btn btn-outline-primary chatter-action-button'
                             :disabled='busy'
-                            @click='connectToMeshRelay'
+                            @click='connectToMeshRelay()'
                         >
                             {{ busy ? 'Connecting…' : 'Reconnect saved account' }}
                         </button>
@@ -250,8 +325,15 @@ onMounted(() => {
                             class='signin-method'
                             aria-labelledby='native-signin-title'
                         >
-                            <h4 id='native-signin-title'>MeshRelay account</h4>
-                            <label for='meshrelay-agency' class='form-label'>Agency</label>
+                            <h4 id='native-signin-title'>
+                                MeshRelay account
+                            </h4>
+                            <label
+                                for='meshrelay-agency'
+                                class='form-label'
+                            >
+                                Agency
+                            </label>
                             <input
                                 id='meshrelay-agency'
                                 v-model='nativeAgency'
@@ -259,7 +341,12 @@ onMounted(() => {
                                 autocomplete='organization'
                                 :disabled='busy'
                             >
-                            <label for='meshrelay-username' class='form-label'>Username</label>
+                            <label
+                                for='meshrelay-username'
+                                class='form-label'
+                            >
+                                Username
+                            </label>
                             <input
                                 id='meshrelay-username'
                                 v-model='nativeUsername'
@@ -267,7 +354,12 @@ onMounted(() => {
                                 autocomplete='username'
                                 :disabled='busy'
                             >
-                            <label for='meshrelay-password' class='form-label'>Password</label>
+                            <label
+                                for='meshrelay-password'
+                                class='form-label'
+                            >
+                                Password
+                            </label>
                             <div class='password-entry'>
                                 <input
                                     id='meshrelay-password'
@@ -312,8 +404,15 @@ onMounted(() => {
                             class='signin-method'
                             aria-labelledby='guest-signin-title'
                         >
-                            <h4 id='guest-signin-title'>Guest event</h4>
-                            <label for='chatter-guest-event' class='form-label'>Event</label>
+                            <h4 id='guest-signin-title'>
+                                Guest event
+                            </h4>
+                            <label
+                                for='chatter-guest-event'
+                                class='form-label'
+                            >
+                                Event
+                            </label>
                             <select
                                 id='chatter-guest-event'
                                 v-model='selectedGuestEventId'
@@ -328,24 +427,17 @@ onMounted(() => {
                                     {{ event.label }}
                                 </option>
                             </select>
-                            <label for='chatter-guest-name' class='form-label'>Name shown to the event</label>
-                            <input
-                                id='chatter-guest-name'
-                                v-model='guestName'
-                                class='form-control chatter-control'
-                                autocomplete='name'
-                                maxlength='64'
-                                :disabled='busy'
-                            >
                             <button
                                 type='button'
                                 class='btn btn-primary chatter-action-button'
-                                :disabled='busy || !selectedGuestEventId || !guestName.trim()'
+                                :disabled='busy || !selectedGuestEventId || (callsignMode === "user" && !userCallsign.trim()) || (callsignMode === "cloudtak" && !callsign.trim())'
                                 @click='submitGuestSignIn'
                             >
                                 {{ busy ? 'Joining event…' : 'Join as guest' }}
                             </button>
-                            <p class='form-hint'>MeshRelay limits which channels guests can see and use.</p>
+                            <p class='form-hint'>
+                                MeshRelay limits which channels guests can see and use.
+                            </p>
                         </section>
 
                         <div
@@ -369,31 +461,51 @@ onMounted(() => {
             <template v-else>
                 <section
                     class='card chatter-ptt-card'
-                    aria-labelledby='ptt-title'
+                    aria-label='Push-to-talk controls'
                 >
-                    <div class='ptt-card-heading'>
-                        <div>
-                            <p class='chatter-eyebrow'>
-                                Current channel
-                            </p>
-                            <h3 id='ptt-title'>
-                                {{ joinedChannelName }}
-                            </h3>
-                        </div>
-                        <span
-                            class='badge ptt-state-badge'
-                            :class='floorGranted ? "bg-danger-lt text-danger" : floorRequesting ? "bg-warning-lt text-warning" : "bg-secondary-lt text-secondary"'
-                            aria-live='polite'
+                    <p class='ptt-current-channel'>
+                        Current channel: {{ currentChannelName }}
+                    </p>
+                    <button
+                        type='button'
+                        class='ptt-button'
+                        :class='{ "is-transmitting": floorGranted, "is-requesting": floorRequesting, "is-receiving": receivingAudio && !floorGranted && !floorRequesting }'
+                        :disabled='!canPushToTalk'
+                        :aria-label='pttAriaLabel'
+                        :aria-pressed='pttHeld'
+                        @click='onPanelPttClick'
+                        @pointerdown='onPanelPttPointerDown'
+                        @pointerup='onPanelPttPointerUp'
+                        @pointercancel='onPanelPttPointerUp'
+                        @lostpointercapture='onPanelPttPointerUp'
+                        @blur='onPanelPttPointerUp'
+                        @contextmenu.prevent
+                    >
+                        <svg
+                            class='ptt-mic-icon'
+                            viewBox='0 0 24 24'
+                            aria-hidden='true'
                         >
-                            {{ pttLabel }}
+                            <path d='M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 0 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z' />
+                            <path d='M5.5 10.5v.7a6.5 6.5 0 0 0 13 0v-.7M12 17.7V21m-3.2 0h6.4' />
+                        </svg>
+                        <span class='ptt-button-copy'>
+                            <strong>
+                                {{ pttLabel }}
+                            </strong>
+                            <small>
+                                {{ pttInstructions }}
+                            </small>
                         </span>
-                    </div>
+                    </button>
 
                     <div
                         v-if='!microphoneEnabled'
                         class='microphone-enable'
                     >
-                        <p>Enable your microphone to hear and transmit on this channel.</p>
+                        <p>
+                            Enable your microphone to hear and transmit on this channel.
+                        </p>
                         <button
                             type='button'
                             class='btn btn-primary chatter-action-button'
@@ -404,319 +516,67 @@ onMounted(() => {
                         </button>
                     </div>
 
-                    <template v-else>
-                        <button
-                            type='button'
-                            class='ptt-button'
-                            :class='{ "is-transmitting": floorGranted, "is-requesting": floorRequesting, "is-receiving": receivingAudio && !floorGranted && !floorRequesting }'
-                            :disabled='!canPushToTalk'
-                            :aria-label='pttAriaLabel'
-                            :aria-pressed='pttHeld'
-                            @click='onPanelPttClick'
-                            @pointerdown='onPanelPttPointerDown'
-                            @pointerup='onPanelPttPointerUp'
-                            @pointercancel='onPanelPttPointerUp'
-                            @lostpointercapture='onPanelPttPointerUp'
-                            @blur='onPanelPttPointerUp'
-                            @contextmenu.prevent
-                        >
-                            <svg
-                                class='ptt-mic-icon'
-                                viewBox='0 0 24 24'
-                                aria-hidden='true'
-                            >
-                                <path d='M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 0 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z' />
-                                <path d='M5.5 10.5v.7a6.5 6.5 0 0 0 13 0v-.7M12 17.7V21m-3.2 0h6.4' />
-                            </svg>
-                            <span class='ptt-button-copy'>
-                                <strong>{{ pttLabel }}</strong>
-                                <small>{{ pttInstructions }}</small>
-                            </span>
-                        </button>
-
-                        <div
-                            class='voice-feedback'
-                            role='status'
-                            aria-live='polite'
-                        >
-                            <p>{{ floorStatus }}</p>
-                            <p class='voice-audio-status'>
-                                {{ audioStatus }}
-                            </p>
-                            <p class='voice-half-duplex-note'>
-                                Playback pauses while you transmit to prevent delayed self-echo.
-                            </p>
-                        </div>
-                    </template>
-                </section>
-
-                <section
-                    v-if='channels.length > 0'
-                    class='card chatter-section-card'
-                    aria-labelledby='channel-select-title'
-                >
-                    <div class='section-heading'>
-                        <div>
-                            <p class='chatter-eyebrow'>
-                                Agency
-                            </p>
-                            <h3 id='channel-select-title'>
-                                Channels
-                            </h3>
-                        </div>
-                        <span class='badge bg-secondary-lt text-secondary'>{{ channels.length }}</span>
-                    </div>
-                    <label
-                        for='meshrelay-channel'
-                        class='form-label'
-                    >
-                        Change channel
-                    </label>
-                    <select
-                        id='meshrelay-channel'
-                        v-model='selectedChannel'
-                        class='form-select chatter-control'
-                        :disabled='pendingChannel !== undefined || pttHeld || floorRequesting || floorGranted'
-                        @change='switchChannel'
-                    >
-                        <option
-                            v-for='channel in channels'
-                            :key='channel.id'
-                            :value='String(channel.id)'
-                        >
-                            {{ channel.name }}{{ channel.id === currentChannel ? ' · Joined' : '' }}
-                        </option>
-                    </select>
-                    <p
-                        v-if='pendingChannel !== undefined'
-                        class='channel-waiting'
+                    <div
+                        class='voice-feedback'
                         role='status'
+                        aria-live='polite'
                     >
-                        Waiting for MeshRelay to confirm…
-                    </p>
+                        <p v-if='showFloorStatus'>
+                            {{ floorStatus }}
+                        </p>
+                        <p class='voice-audio-status'>
+                            {{ audioStatus }}
+                        </p>
+                    </div>
                 </section>
 
                 <details class='card chatter-details-card'>
                     <summary>
-                        <span>
-                            <span class='chatter-eyebrow'>Audio</span>
-                            <strong>Microphone settings</strong>
-                        </span>
-                        <span class='settings-state'>{{ microphoneEnabled ? 'Ready' : 'Off' }}</span>
+                        <strong>
+                            Voice channel
+                        </strong>
+                        <span class='settings-state'>{{ currentChannelName }}</span>
                     </summary>
                     <div class='details-content'>
-                        <div v-if='microphones.length > 1'>
-                            <label
-                                for='meshrelay-microphone'
-                                class='form-label'
-                            >
-                                Input device
-                            </label>
-                            <select
-                                id='meshrelay-microphone'
-                                v-model='selectedMicrophone'
-                                class='form-select chatter-control'
-                                :disabled='microphoneBusy || pttHeld || floorRequesting || floorGranted'
-                                @change='changeMicrophone'
-                            >
-                                <option
-                                    v-for='(microphone, index) in microphones'
-                                    :key='microphone.deviceId'
-                                    :value='microphone.deviceId'
-                                >
-                                    {{ microphone.label || `Microphone ${index + 1}` }}
-                                </option>
-                            </select>
-                        </div>
-                        <div
-                            v-else
-                            class='microphone-one-device'
+                        <label
+                            for='meshrelay-channel'
+                            class='form-label'
                         >
-                            <span>{{ microphoneEnabled ? 'Microphone is on' : 'No microphone is active' }}</span>
-                            <button
-                                type='button'
-                                class='btn btn-sm btn-outline-secondary'
-                                :disabled='microphoneBusy'
-                                @click='enableMicrophone'
+                            Channel
+                        </label>
+                        <select
+                            id='meshrelay-channel'
+                            v-model='selectedChannel'
+                            class='form-select chatter-control'
+                            :disabled='!channels.length || pendingChannel !== undefined || pttHeld || floorRequesting || floorGranted'
+                            @change='switchChannel'
+                        >
+                            <option
+                                v-for='channel in channels'
+                                :key='channel.id'
+                                :value='String(channel.id)'
                             >
-                                {{ microphoneBusy ? 'Starting…' : 'Resume audio' }}
-                            </button>
-                        </div>
-                        <p class='details-note'>
-                            Keep Chatter in the foreground for dependable phone audio. Browsers may pause microphone or speaker access when a tab is backgrounded.
+                                {{ channel.name }}{{ channel.id === currentChannel ? ' · Joined' : '' }}
+                            </option>
+                        </select>
+                        <p
+                            v-if='pendingChannel !== undefined'
+                            class='channel-waiting'
+                            role='status'
+                        >
+                            Waiting for MeshRelay to confirm…
                         </p>
                     </div>
                 </details>
 
-                <details class='card chatter-details-card account-details'>
-                    <summary>
-                        <span>
-                            <span class='chatter-eyebrow'>Account</span>
-                            <strong>{{ activeCallsign || username }}</strong>
-                        </span>
-                        <span class='settings-state'>Details</span>
-                    </summary>
-                    <div class='details-content'>
-                        <dl class='account-summary'>
-                            <div><dt>Agency</dt><dd>{{ agency }}</dd></div>
-                            <div><dt>Username</dt><dd>{{ username }}</dd></div>
-                            <div><dt>CloudTAK callsign</dt><dd>{{ callsign }}</dd></div>
-                            <div><dt>MeshRelay callsign</dt><dd>{{ activeCallsign }}</dd></div>
-                        </dl>
-                        <button
-                            type='button'
-                            class='btn btn-outline-secondary sign-out-button'
-                            @click='clearState'
-                        >
-                            Sign out
-                        </button>
-                    </div>
-                </details>
             </template>
-
-            <details
-                v-if='systemAdmin'
-                class='card chatter-details-card chatter-admin-card'
-            >
-                <summary>
-                    <span>
-                        <span class='chatter-eyebrow'>Administrator</span>
-                        <strong>Chatter sign-in setup</strong>
-                    </span>
-                    <span class='settings-state'>Server settings</span>
-                </summary>
-                <div class='details-content admin-settings-form'>
-                    <p class='form-hint'>These settings are saved by the Chatter gateway and apply to everyone using this CloudTAK server.</p>
-                    <label for='chatter-meshrelay-host' class='form-label'>MeshRelay server host</label>
-                    <input
-                        id='chatter-meshrelay-host'
-                        v-model='adminSettings.meshRelayHost'
-                        class='form-control chatter-control'
-                        placeholder='meshrelay.example.org'
-                        autocomplete='url'
-                        :disabled='adminSettingsBusy'
-                    >
-                    <label for='chatter-meshrelay-port' class='form-label'>MeshRelay UDP port</label>
-                    <input
-                        id='chatter-meshrelay-port'
-                        v-model.number='adminSettings.meshRelayPort'
-                        type='number'
-                        min='1'
-                        max='65535'
-                        class='form-control chatter-control'
-                        :disabled='adminSettingsBusy'
-                    >
-                    <label for='chatter-meshrelay-fingerprint' class='form-label'>Pinned MeshRelay server fingerprint</label>
-                    <input
-                        id='chatter-meshrelay-fingerprint'
-                        v-model='adminSettings.meshRelayServerFingerprint'
-                        type='password'
-                        class='form-control chatter-control'
-                        placeholder='64 hexadecimal characters'
-                        autocomplete='off'
-                        spellcheck='false'
-                        :disabled='adminSettingsBusy'
-                    >
-                    <label for='chatter-meshrelay-enroll-url' class='form-label'>MeshRelay enrollment page for Authentik</label>
-                    <input
-                        id='chatter-meshrelay-enroll-url'
-                        v-model='adminSettings.meshRelayEnrollUrl'
-                        class='form-control chatter-control'
-                        placeholder='https://meshrelay.example.org/enroll'
-                        autocomplete='url'
-                        :disabled='adminSettingsBusy'
-                    >
-
-                    <fieldset class='admin-methods'>
-                        <legend>Allow these sign-in options</legend>
-                        <label class='form-check'>
-                            <input v-model='adminSettings.methods.native' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
-                            <span class='form-check-label'>MeshRelay agency, username, and password</span>
-                        </label>
-                        <label class='form-check'>
-                            <input v-model='adminSettings.methods.oidc' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
-                            <span class='form-check-label'>Authentik organization sign-in</span>
-                        </label>
-                        <label class='form-check'>
-                            <input v-model='adminSettings.methods.guest' type='checkbox' class='form-check-input' :disabled='adminSettingsBusy'>
-                            <span class='form-check-label'>Guest events</span>
-                        </label>
-                    </fieldset>
-
-                    <div class='guest-event-admin-list'>
-                        <div class='section-heading'>
-                            <div>
-                                <p class='chatter-eyebrow'>Guest access</p>
-                                <h4>MeshRelay event links</h4>
-                            </div>
-                            <button
-                                type='button'
-                                class='btn btn-sm btn-outline-primary'
-                                :disabled='adminSettingsBusy || adminSettings.guestEvents.length >= 20'
-                                @click='addGuestEvent'
-                            >
-                                Add event
-                            </button>
-                        </div>
-                        <p class='form-hint'>Paste the complete HTTPS invite URL from the MeshRelay guest event QR code. Treat it like an event invitation.</p>
-                        <div
-                            v-for='(event, index) in adminSettings.guestEvents'
-                            :key='event.id || index'
-                            class='guest-event-admin-entry'
-                        >
-                            <label :for='`chatter-guest-label-${index}`' class='form-label'>Display name</label>
-                            <input
-                                :id='`chatter-guest-label-${index}`'
-                                v-model='event.label'
-                                class='form-control chatter-control'
-                                maxlength='80'
-                                :disabled='adminSettingsBusy'
-                            >
-                            <label :for='`chatter-guest-url-${index}`' class='form-label'>Guest invite URL</label>
-                            <input
-                                :id='`chatter-guest-url-${index}`'
-                                v-model='event.url'
-                                type='password'
-                                class='form-control chatter-control'
-                                placeholder='https://meshrelay.example.org/guest#…'
-                                autocomplete='off'
-                                :disabled='adminSettingsBusy'
-                            >
-                            <button
-                                type='button'
-                                class='btn btn-sm btn-outline-danger'
-                                :disabled='adminSettingsBusy'
-                                @click='removeGuestEvent(index)'
-                            >
-                                Remove event
-                            </button>
-                        </div>
-                    </div>
-
-                    <p
-                        v-if='adminSettingsStatus'
-                        class='form-hint'
-                        role='status'
-                        aria-live='polite'
-                    >
-                        {{ adminSettingsStatus }}
-                    </p>
-                    <button
-                        type='button'
-                        class='btn btn-primary chatter-action-button'
-                        :disabled='adminSettingsBusy'
-                        @click='saveAdminSettings'
-                    >
-                        {{ adminSettingsBusy ? 'Saving…' : 'Save Chatter settings' }}
-                    </button>
-                </div>
-            </details>
 
             <details class='card chatter-details-card'>
                 <summary>
                     <span>
-                        <span class='chatter-eyebrow'>Map control</span>
-                        <strong>PTT controls</strong>
+                        <strong>
+                            PTT controls
+                        </strong>
                     </span>
                     <span class='settings-state'>{{ pttDockPositionLabel }} · {{ pttModeLabel }}</span>
                 </summary>
@@ -787,6 +647,434 @@ onMounted(() => {
                     </p>
                 </div>
             </details>
+
+            <template v-if='authenticated'>
+                <details class='card chatter-details-card'>
+                    <summary>
+                        <span>
+                            <strong>
+                                Audio settings
+                            </strong>
+                        </span>
+                        <span class='settings-state'>{{ microphoneEnabled ? 'Ready' : 'Off' }}</span>
+                    </summary>
+                    <div class='details-content'>
+                        <div v-if='microphones.length > 1'>
+                            <label
+                                for='meshrelay-microphone'
+                                class='form-label'
+                            >
+                                Input device
+                            </label>
+                            <select
+                                id='meshrelay-microphone'
+                                v-model='selectedMicrophone'
+                                class='form-select chatter-control'
+                                :disabled='microphoneBusy || audioOutputBusy || pttHeld || floorRequesting || floorGranted'
+                                @change='changeMicrophone'
+                            >
+                                <option
+                                    v-for='(microphone, index) in microphones'
+                                    :key='microphone.deviceId'
+                                    :value='microphone.deviceId'
+                                >
+                                    {{ microphone.label || `Microphone ${index + 1}` }}
+                                </option>
+                            </select>
+                        </div>
+                        <div
+                            v-else
+                            class='microphone-one-device'
+                        >
+                            <span>{{ microphoneEnabled ? 'Microphone is on' : 'No microphone is active' }}</span>
+                            <button
+                                type='button'
+                                class='btn btn-sm btn-outline-secondary'
+                                :disabled='microphoneBusy'
+                                @click='enableMicrophone'
+                            >
+                                {{ microphoneBusy ? 'Starting…' : 'Resume audio' }}
+                            </button>
+                        </div>
+                        <div v-if='microphoneEnabled && audioOutputSelectionSupported'>
+                            <label
+                                for='meshrelay-audio-output'
+                                class='form-label'
+                            >
+                                Audio output
+                            </label>
+                            <select
+                                id='meshrelay-audio-output'
+                                :value='selectedAudioOutput'
+                                class='form-select chatter-control'
+                                :disabled='audioOutputBusy || microphoneBusy || pttHeld || floorRequesting || floorGranted'
+                                @change='onAudioOutputChange'
+                            >
+                                <option value=''>
+                                    System default
+                                </option>
+                                <option
+                                    v-for='(output, index) in audioOutputs'
+                                    :key='output.deviceId'
+                                    :value='output.deviceId'
+                                >
+                                    {{ output.label || `Audio output ${index + 1}` }}
+                                </option>
+                                <option
+                                    v-if='selectedAudioOutput && !outputIsListed'
+                                    :value='selectedAudioOutput'
+                                >
+                                    Selected output
+                                </option>
+                            </select>
+                            <button
+                                v-if='audioOutputPickerAvailable'
+                                type='button'
+                                class='btn btn-sm btn-outline-secondary mt-2'
+                                :disabled='audioOutputBusy || microphoneBusy || pttHeld || floorRequesting || floorGranted'
+                                @click='chooseAudioOutput'
+                            >
+                                Choose another audio output
+                            </button>
+                            <p
+                                class='details-note'
+                                role='status'
+                            >
+                                {{ audioOutputStatus }}
+                            </p>
+                        </div>
+                        <p
+                            v-else
+                            class='details-note'
+                        >
+                            {{ microphoneEnabled ? 'Audio output follows your device’s system settings.' : 'Enable audio to choose a microphone or audio output.' }}
+                        </p>
+                        <button
+                            v-if='microphoneEnabled'
+                            type='button'
+                            class='btn btn-sm btn-outline-secondary'
+                            :disabled='microphoneBusy || audioOutputBusy'
+                            @click='disableMicrophone'
+                        >
+                            Turn off microphone
+                        </button>
+                        <p class='details-note'>
+                            Chatter retries after a background suspension. Mobile browsers can still pause audio or networking while the screen is locked.
+                        </p>
+                    </div>
+                </details>
+
+                <details class='card chatter-details-card account-details'>
+                    <summary>
+                        <span>
+                            <span class='chatter-eyebrow'>Account</span>
+                            <strong>
+                                {{ activeCallsign || username }}
+                            </strong>
+                        </span>
+                    </summary>
+                    <div class='details-content'>
+                        <div
+                            v-if='callsignMode === "user"'
+                            class='account-callsign-edit'
+                        >
+                            <label
+                                for='chatter-account-callsign'
+                                class='form-label'
+                            >
+                                {{ callsignPrompt }}
+                            </label>
+                            <input
+                                id='chatter-account-callsign'
+                                v-model='userCallsign'
+                                class='form-control chatter-control'
+                                maxlength='64'
+                                :disabled='busy'
+                                @change='persistUserCallsign'
+                            >
+                            <p class='form-hint'>
+                                Saving reconnects Chatter with the new voice callsign.
+                            </p>
+                        </div>
+                        <dl class='account-summary'>
+                            <div>
+                                <dt>
+                                    Agency
+                                </dt>
+                                <dd>
+                                    {{ agency }}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>
+                                    Username
+                                </dt>
+                                <dd>
+                                    {{ username }}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>
+                                    CloudTAK callsign
+                                </dt>
+                                <dd>
+                                    {{ callsign }}
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>
+                                    MeshRelay callsign
+                                </dt>
+                                <dd>
+                                    {{ activeCallsign }}
+                                </dd>
+                            </div>
+                        </dl>
+                    </div>
+                </details>
+            </template>
+
+            <details
+                v-if='systemAdmin'
+                class='card chatter-details-card chatter-admin-card'
+            >
+                <summary>
+                    <span>
+                        <strong>
+                            Chatter sign-in setup
+                        </strong>
+                    </span>
+                </summary>
+                <div class='details-content admin-settings-form'>
+                    <p class='form-hint'>
+                        These settings are saved by the Chatter gateway and apply to everyone using this CloudTAK server.
+                    </p>
+                    <label
+                        for='chatter-meshrelay-host'
+                        class='form-label'
+                    >
+                        MeshRelay server host
+                    </label>
+                    <input
+                        id='chatter-meshrelay-host'
+                        v-model='adminSettings.meshRelayHost'
+                        class='form-control chatter-control'
+                        placeholder='meshrelay.example.org'
+                        autocomplete='url'
+                        :disabled='adminSettingsBusy'
+                    >
+                    <label
+                        for='chatter-meshrelay-port'
+                        class='form-label'
+                    >
+                        MeshRelay UDP port
+                    </label>
+                    <input
+                        id='chatter-meshrelay-port'
+                        v-model.number='adminSettings.meshRelayPort'
+                        type='number'
+                        min='1'
+                        max='65535'
+                        class='form-control chatter-control'
+                        :disabled='adminSettingsBusy'
+                    >
+                    <label
+                        for='chatter-meshrelay-fingerprint'
+                        class='form-label'
+                    >
+                        Pinned MeshRelay server fingerprint
+                    </label>
+                    <input
+                        id='chatter-meshrelay-fingerprint'
+                        v-model='adminSettings.meshRelayServerFingerprint'
+                        type='password'
+                        class='form-control chatter-control'
+                        placeholder='64 hexadecimal characters'
+                        autocomplete='off'
+                        spellcheck='false'
+                        :disabled='adminSettingsBusy'
+                    >
+                    <label
+                        for='chatter-meshrelay-enroll-url'
+                        class='form-label'
+                    >
+                        MeshRelay enrollment page for Authentik
+                    </label>
+                    <input
+                        id='chatter-meshrelay-enroll-url'
+                        v-model='adminSettings.meshRelayEnrollUrl'
+                        class='form-control chatter-control'
+                        placeholder='https://meshrelay.example.org/enroll'
+                        autocomplete='url'
+                        :disabled='adminSettingsBusy'
+                    >
+
+                    <fieldset class='admin-callsign-settings'>
+                        <legend>Voice callsign</legend>
+                        <label
+                            for='chatter-callsign-mode'
+                            class='form-label'
+                        >
+                            Callsign source
+                        </label>
+                        <select
+                            id='chatter-callsign-mode'
+                            v-model='adminSettings.callsignMode'
+                            class='form-select chatter-control'
+                            :disabled='adminSettingsBusy'
+                        >
+                            <option value='cloudtak'>
+                                Use each user's CloudTAK callsign
+                            </option>
+                            <option value='user'>
+                                Let each user enter a callsign
+                            </option>
+                        </select>
+                        <template v-if='adminSettings.callsignMode === "user"'>
+                            <label
+                                for='chatter-callsign-prompt'
+                                class='form-label'
+                            >
+                                Prompt shown to users
+                            </label>
+                            <input
+                                id='chatter-callsign-prompt'
+                                v-model='adminSettings.callsignPrompt'
+                                class='form-control chatter-control'
+                                maxlength='48'
+                                placeholder='Callsign'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <p class='form-hint'>
+                                Users enter this value before signing in. MeshRelay uses it as their channel name.
+                            </p>
+                        </template>
+                    </fieldset>
+
+                    <fieldset class='admin-methods'>
+                        <legend>Allow these sign-in options</legend>
+                        <label class='form-check'>
+                            <input
+                                v-model='adminSettings.methods.native'
+                                type='checkbox'
+                                class='form-check-input'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <span class='form-check-label'>MeshRelay agency, username, and password</span>
+                        </label>
+                        <label class='form-check'>
+                            <input
+                                v-model='adminSettings.methods.oidc'
+                                type='checkbox'
+                                class='form-check-input'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <span class='form-check-label'>Authentik organization sign-in</span>
+                        </label>
+                        <label class='form-check'>
+                            <input
+                                v-model='adminSettings.methods.guest'
+                                type='checkbox'
+                                class='form-check-input'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <span class='form-check-label'>Guest events</span>
+                        </label>
+                    </fieldset>
+
+                    <div class='guest-event-admin-list'>
+                        <div class='section-heading'>
+                            <div>
+                                <p class='chatter-eyebrow'>
+                                    Guest access
+                                </p>
+                                <h4>
+                                    MeshRelay event links
+                                </h4>
+                            </div>
+                            <button
+                                type='button'
+                                class='btn btn-sm btn-outline-primary'
+                                :disabled='adminSettingsBusy || adminSettings.guestEvents.length >= 20'
+                                @click='addGuestEvent'
+                            >
+                                Add event
+                            </button>
+                        </div>
+                        <p class='form-hint'>
+                            Paste the complete HTTPS invite URL from the MeshRelay guest event QR code. Treat it like an event invitation.
+                        </p>
+                        <div
+                            v-for='(event, index) in adminSettings.guestEvents'
+                            :key='event.id || index'
+                            class='guest-event-admin-entry'
+                        >
+                            <label
+                                :for='`chatter-guest-label-${index}`'
+                                class='form-label'
+                            >
+                                Display name
+                            </label>
+                            <input
+                                :id='`chatter-guest-label-${index}`'
+                                v-model='event.label'
+                                class='form-control chatter-control'
+                                maxlength='80'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <label
+                                :for='`chatter-guest-url-${index}`'
+                                class='form-label'
+                            >
+                                Guest invite URL
+                            </label>
+                            <input
+                                :id='`chatter-guest-url-${index}`'
+                                v-model='event.url'
+                                type='password'
+                                class='form-control chatter-control'
+                                placeholder='https://meshrelay.example.org/guest#…'
+                                autocomplete='off'
+                                :disabled='adminSettingsBusy'
+                            >
+                            <button
+                                type='button'
+                                class='btn btn-sm btn-outline-danger'
+                                :disabled='adminSettingsBusy'
+                                @click='removeGuestEvent(index)'
+                            >
+                                Remove event
+                            </button>
+                        </div>
+                    </div>
+
+                    <p
+                        v-if='adminSettingsStatus'
+                        class='form-hint'
+                        role='status'
+                        aria-live='polite'
+                    >
+                        {{ adminSettingsStatus }}
+                    </p>
+                    <button
+                        type='button'
+                        class='btn btn-primary chatter-action-button'
+                        :disabled='adminSettingsBusy'
+                        @click='saveAdminSettings'
+                    >
+                        {{ adminSettingsBusy ? 'Saving…' : 'Save Chatter settings' }}
+                    </button>
+                </div>
+            </details>
+
+            <button
+                v-if='canSignOut'
+                type='button'
+                class='btn btn-outline-danger sign-out-button'
+                @click='clearState'
+            >
+                {{ guestSessionActive ? 'Leave guest event' : 'Sign out of Chatter' }}
+            </button>
         </section>
     </MenuTemplate>
 </template>
@@ -828,6 +1116,35 @@ onMounted(() => {
 .chatter-connected {
     margin-left: auto;
     white-space: nowrap;
+}
+
+.chatter-privacy-status {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.8rem;
+    border: 1px solid var(--tblr-border-color, #dce1e7);
+    border-radius: 0.7rem;
+    background: var(--tblr-bg-surface-secondary, #f6f8fa);
+}
+
+.chatter-privacy-status.is-connected {
+    border-color: var(--tblr-success, #2fb344);
+}
+
+.chatter-privacy-status p {
+    margin: 0;
+}
+
+.ptt-current-channel {
+    margin: 0 0 0.75rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.sign-out-button {
+    width: 100%;
+    min-height: 44px;
+    font-weight: 600;
 }
 
 .chatter-session-status {
@@ -896,7 +1213,6 @@ onMounted(() => {
 }
 
 .signin-intro h3,
-.ptt-card-heading h3,
 .section-heading h3 {
     margin: 0;
     font-size: 1.1rem;
@@ -922,6 +1238,18 @@ onMounted(() => {
 .signin-form {
     display: grid;
     gap: 1rem;
+}
+
+.signin-call-sign {
+    display: grid;
+    gap: 0.4rem;
+    margin-bottom: 0.9rem;
+}
+
+.account-callsign-edit {
+    display: grid;
+    gap: 0.4rem;
+    margin-bottom: 0.9rem;
 }
 
 .signin-method {
@@ -966,6 +1294,23 @@ onMounted(() => {
     padding: 0.75rem;
     border: 1px solid var(--tblr-border-color, #dce1e7);
     border-radius: 0.7rem;
+}
+
+.admin-callsign-settings {
+    display: grid;
+    gap: 0.55rem;
+    margin: 0.4rem 0;
+    padding: 0.75rem;
+    border: 1px solid var(--tblr-border-color, #dce1e7);
+    border-radius: 0.7rem;
+}
+
+.admin-callsign-settings legend {
+    float: none;
+    width: auto;
+    margin: 0;
+    font-size: 0.88rem;
+    font-weight: 700;
 }
 
 .admin-methods legend {
@@ -1020,7 +1365,6 @@ onMounted(() => {
     background: var(--tblr-bg-surface, #fff);
 }
 
-.ptt-card-heading,
 .section-heading {
     display: flex;
     align-items: center;
@@ -1029,18 +1373,8 @@ onMounted(() => {
     min-width: 0;
 }
 
-.ptt-card-heading > div,
 .section-heading > div {
     min-width: 0;
-}
-
-.ptt-state-badge {
-    flex: 0 0 auto;
-    max-width: 48%;
-    padding: 0.4rem 0.55rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .ptt-button {
@@ -1139,11 +1473,6 @@ onMounted(() => {
 .voice-audio-status {
     color: var(--tblr-secondary-color, #667085);
     font-size: 0.82rem;
-}
-
-.voice-half-duplex-note {
-    color: var(--tblr-secondary-color, #667085);
-    font-size: 0.77rem;
 }
 
 .microphone-enable {
@@ -1266,10 +1595,6 @@ onMounted(() => {
     overflow-wrap: anywhere;
 }
 
-.sign-out-button {
-    min-height: 2.75rem;
-}
-
 @media (max-width: 520px) {
     .chatter-panel {
         gap: 0.7rem;
@@ -1307,14 +1632,4 @@ onMounted(() => {
     }
 }
 
-@media (max-width: 360px) {
-    .ptt-card-heading {
-        align-items: flex-start;
-        flex-direction: column;
-    }
-
-    .ptt-state-badge {
-        max-width: 100%;
-    }
-}
 </style>

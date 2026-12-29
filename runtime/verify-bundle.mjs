@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const directory = dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
+const archive = join(directory, 'dist', `chatter-mobile-${pkg.version}.tar.gz`);
+assert.ok(statSync(archive).size <= 25 * 1024 * 1024, 'runtime bundle exceeds CloudTAK limit');
+const names = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trim().split('\n').sort();
+assert.deepEqual(names, ['index.js', 'manifest.json']);
+const manifest = JSON.parse(execFileSync('tar', ['-xOzf', archive, 'manifest.json'], { encoding: 'utf8' }));
+const script = execFileSync('tar', ['-xOzf', archive, 'index.js']);
+assert.equal(manifest.name, 'Chatter Mobile Beta');
+assert.equal(manifest.version, pkg.version);
+assert.equal(manifest.cloudtak, '>=14.10.0');
+assert.equal(manifest.sha256, createHash('sha256').update(script).digest('hex'));
+console.log(`Validated ${archive}`);

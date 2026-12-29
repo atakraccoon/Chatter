@@ -1,3 +1,5 @@
+import { AudioOutputRouter } from './audio-output.js';
+
 type CaptureFrameMessage = {
     type: 'capture-frame';
     sampleRate: number;
@@ -39,14 +41,21 @@ type PttAudioCallbacks = {
     onWarning(message: string): void;
 };
 
+type OpusPlayback = {
+    decode(frame: Uint8Array): { samples?: Float32Array; sampleRate: number };
+    close(): void;
+};
+
+export type OpusPlaybackFactory = () => Promise<OpusPlayback>;
+
 const MESHRELAY_PCM = 0x00;
 const MESHRELAY_OPUS = 0x10;
 const MESHRELAY_SAMPLE_RATE = 32000;
 const MESHRELAY_FRAME_SAMPLES = 640;
 const WORKLET_URL = '/chatter/ptt-audio-worklet.js';
 
-function resampleMono(input: Float32Array, inputRate: number): Float32Array {
-    const output = new Float32Array(MESHRELAY_FRAME_SAMPLES);
+function resampleMono(input: Float32Array, inputRate: number, length = MESHRELAY_FRAME_SAMPLES): Float32Array {
+    const output = new Float32Array(length);
     if (input.length === 0 || inputRate <= 0) return output;
     for (let index = 0; index < output.length; index += 1) {
         const position = index * inputRate / MESHRELAY_SAMPLE_RATE;
@@ -80,9 +89,13 @@ export class PttAudioEngine {
 
     private readonly callbacks: PttAudioCallbacks;
 
+    private readonly output: AudioOutputRouter;
+
     private decoder: AudioDecoderInstance | undefined;
 
     private encodedChunk: EncodedAudioChunkConstructor | undefined;
+
+    private opusPlayback: OpusPlayback | undefined;
 
     private decoderTimestamp = 0;
 
@@ -106,6 +119,7 @@ export class PttAudioEngine {
         this.source = source;
         this.processor = processor;
         this.callbacks = callbacks;
+        this.output = new AudioOutputRouter(context, processor);
         this.deviceId = stream.getAudioTracks()[0]?.getSettings().deviceId || '';
         this.processor.port.onmessage = (event: MessageEvent<CaptureFrameMessage>) => {
             if (event.data?.type !== 'capture-frame' || !(event.data.samples instanceof Float32Array)) return;
@@ -123,7 +137,12 @@ export class PttAudioEngine {
         return (await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'audioinput');
     }
 
-    static async create(deviceId: string, callbacks: PttAudioCallbacks): Promise<PttAudioEngine> {
+    static async create(
+        deviceId: string,
+        callbacks: PttAudioCallbacks,
+        workletUrl = WORKLET_URL,
+        opusFactory?: OpusPlaybackFactory
+    ): Promise<PttAudioEngine> {
         if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
             throw new Error('Microphone access requires a secure HTTPS CloudTAK page and a browser with media capture support.');
         }
@@ -153,7 +172,7 @@ export class PttAudioEngine {
                     callbacks.onWarning('The microphone is no longer available. Enable it again to use push-to-talk.');
                 }, { once: true });
             });
-            await Promise.all([resumePromise, context.audioWorklet.addModule(WORKLET_URL)]);
+            await Promise.all([resumePromise, context.audioWorklet.addModule(workletUrl)]);
             if (context.state === 'suspended') await context.resume().catch(() => {});
             const processor = new AudioWorkletNode(context, 'chatter-ptt-audio', {
                 numberOfInputs: 1,
@@ -167,7 +186,7 @@ export class PttAudioEngine {
             processor.connect(context.destination);
 
             const engine = new PttAudioEngine(context, stream, source, processor, callbacks);
-            await engine.configureOpusDecoder();
+            await engine.configureOpusDecoder(opusFactory);
             return engine;
         } catch (error) {
             stream?.getTracks().forEach((track) => track.stop());
@@ -176,28 +195,41 @@ export class PttAudioEngine {
         }
     }
 
-    private async configureOpusDecoder(): Promise<void> {
+    private async configureOpusDecoder(opusFactory?: OpusPlaybackFactory): Promise<void> {
         const webCodecs = window as WebCodecsWindow;
         const Decoder = webCodecs.AudioDecoder;
         const EncodedChunk = webCodecs.EncodedAudioChunk;
-        if (!Decoder || !EncodedChunk) return;
-        try {
-            const config = { codec: 'opus', sampleRate: 48000, numberOfChannels: 1 };
-            if (!(await Decoder.isConfigSupported(config)).supported) return;
-            this.encodedChunk = EncodedChunk;
-            this.decoder = new Decoder({
-                output: (frame) => this.playDecodedAudio(frame),
-                error: (error) => {
-                    this.decoder = undefined;
-                    this.encodedChunk = undefined;
-                    this.opusWarningSent = true;
-                    this.callbacks.onWarning(`Incoming MeshRelay Opus audio could not be decoded: ${error.message}`);
+        if (Decoder && EncodedChunk) {
+            let decoder: AudioDecoderInstance | undefined;
+            try {
+                const config = { codec: 'opus', sampleRate: 48000, numberOfChannels: 1 };
+                if ((await Decoder.isConfigSupported(config)).supported) {
+                    decoder = new Decoder({
+                        output: (frame) => this.playDecodedAudio(frame),
+                        error: (error) => {
+                            this.decoder = undefined;
+                            this.encodedChunk = undefined;
+                            this.opusWarningSent = true;
+                            this.callbacks.onWarning(`Incoming MeshRelay Opus audio could not be decoded: ${error.message}`);
+                        }
+                    });
+                    decoder.configure(config);
+                    this.decoder = decoder;
+                    this.encodedChunk = EncodedChunk;
+                    return;
                 }
-            });
-            this.decoder.configure(config);
-        } catch {
-            this.decoder = undefined;
-            this.encodedChunk = undefined;
+            } catch {
+                if (decoder && decoder.state !== 'closed') {
+                    try { decoder.close(); } catch { /* The browser may have closed it already. */ }
+                }
+            }
+        }
+        if (opusFactory) {
+            try {
+                this.opusPlayback = await opusFactory();
+            } catch {
+                // Some browsers block WebAssembly; incoming Opus will report a warning.
+            }
         }
     }
 
@@ -229,6 +261,14 @@ export class PttAudioEngine {
         if (this.context.state !== 'running' && this.context.state !== 'closed') await this.context.resume();
     }
 
+    get outputSelectionSupported(): boolean {
+        return this.output.supported;
+    }
+
+    async setOutputDevice(deviceId: string): Promise<void> {
+        await this.output.select(deviceId);
+    }
+
     receiveMeshRelayPacket(packet: ArrayBuffer): void {
         const bytes = new Uint8Array(packet);
         if (bytes.length < 9 || (bytes[0] !== MESHRELAY_PCM && bytes[0] !== MESHRELAY_OPUS)) return;
@@ -252,10 +292,20 @@ export class PttAudioEngine {
             for (let index = 0; index < pcm.length; index += 1) {
                 pcm[index] = view.getInt16(audioStart + index * 2, true) / 32768;
             }
-            this.queuePlayback(resampleMono(pcm, MESHRELAY_SAMPLE_RATE));
+            this.queuePlayback(pcm);
             return;
         }
 
+        if (this.opusPlayback) {
+            try {
+                const { samples, sampleRate } = this.opusPlayback.decode(bytes.subarray(audioStart));
+                if (samples?.length) this.queueDecodedSamples(samples, sampleRate);
+                return;
+            } catch {
+                this.callbacks.onWarning('Chatter could not decode an incoming MeshRelay Opus packet.');
+                return;
+            }
+        }
         const decoder = this.decoder;
         const EncodedChunk = this.encodedChunk;
         if (!decoder || !EncodedChunk) {
@@ -286,6 +336,8 @@ export class PttAudioEngine {
         const decoder = this.decoder;
         this.decoder = undefined;
         this.encodedChunk = undefined;
+        this.opusPlayback?.close();
+        this.opusPlayback = undefined;
         if (decoder && decoder.state !== 'closed') {
             try {
                 decoder.close();
@@ -294,6 +346,7 @@ export class PttAudioEngine {
             }
         }
         this.source.disconnect();
+        this.output.close();
         this.processor.disconnect();
         this.stream.getTracks().forEach((track) => track.stop());
         if (this.context.state !== 'closed') void this.context.close();
@@ -312,10 +365,15 @@ export class PttAudioEngine {
                     for (let index = 0; index < mono.length; index += 1) mono[index] += channel[index] / frame.numberOfChannels;
                 }
             }
-            this.queuePlayback(resampleMono(mono, frame.sampleRate));
+            this.queueDecodedSamples(mono, frame.sampleRate);
         } finally {
             frame.close();
         }
+    }
+
+    private queueDecodedSamples(samples: Float32Array, sampleRate: number): void {
+        const length = Math.round(samples.length * MESHRELAY_SAMPLE_RATE / sampleRate);
+        if (length > 0) this.queuePlayback(resampleMono(samples, sampleRate, length));
     }
 
     private queuePlayback(samples: Float32Array): void {

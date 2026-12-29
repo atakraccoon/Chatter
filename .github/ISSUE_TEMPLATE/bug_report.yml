@@ -1,0 +1,58 @@
+name: Bug report
+description: Report a reproducible Chatter problem.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Do not include passwords, access tokens, MeshRelay guest invite URLs,
+        server fingerprints, cookies, or unredacted authentication logs.
+  - type: input
+    id: chatter-version
+    attributes:
+      label: Chatter ref or version
+      description: Include the Git commit or release tag used to build CloudTAK.
+    validations:
+      required: true
+  - type: input
+    id: cloudtak-version
+    attributes:
+      label: CloudTAK version
+    validations:
+      required: true
+  - type: input
+    id: browser-device
+    attributes:
+      label: Browser and device
+      placeholder: Firefox on Android 15, Chrome on macOS, etc.
+    validations:
+      required: true
+  - type: dropdown
+    id: sign-in-method
+    attributes:
+      label: Sign-in method
+      options:
+        - MeshRelay username and password
+        - Authentik enrollment
+        - Guest event
+        - Not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the expected and actual result.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant errors
+      description: Redact credentials, tokens, invite links, cookies, and private hostnames first.
+      render: text
+    validations:
+      required: false
