@@ -72,7 +72,8 @@ the previous gateway using the original volume. If an update is interrupted or
 automatic recovery fails, rerun the installer: it offers to restore the prior
 gateway. Recovery uses the prior point-in-time data, and retains the replacement
 volume for inspection. A custom Compose file, missing metadata, changed network,
-or non-guided installation causes the updater to stop without overwriting it.
+another running container sharing the data volume, or a non-guided installation
+causes the updater to stop without overwriting it.
 
 ## 3. Upload the plugin and configure Chatter
 

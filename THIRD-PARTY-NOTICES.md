@@ -50,6 +50,19 @@ notices when redistributing them. A Docker build downloads its base image and
 `ws`; image-level dependencies and optional native packages require their own
 inventory if an image is distributed.
 
+The pinned gateway base image declares Node 24.24.0 on both `linux/amd64` and
+`linux/arm64`. Its [Alpine package inventory](licenses/container-base/alpine-packages.json)
+lists 19 installed packages per platform and their declared license expressions.
+[Node's license and dependency notices](licenses/container-base/node-LICENSE.txt)
+match the Node 24.24.0 upstream license and the amd64 image's license file;
+the same path was absent in the inspected arm64 image. The two inspected images
+supplied identical [npm notices](licenses/container-base/npm-LICENSE.txt).
+Standard SPDX license texts for the declared Alpine licenses are provided in
+`licenses/container-base/standard-license-texts/`. These standard texts are not
+a substitute for each package's specific copyright notices or corresponding
+source. Review those requirements and any additional image contents before
+distributing a built gateway image.
+
 The developer manifests also name Vue (MIT), `@capacitor/preferences` (MIT),
 TypeScript (Apache-2.0), `vue-tsc` (MIT), `@tak-ps/plugin` (ISC metadata),
 `@tak-ps/vue-tabler`, MapLibre GL JS (BSD-3-Clause) and Vue Router (MIT).

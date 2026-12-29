@@ -355,6 +355,11 @@ def inspect_managed_gateway(metadata):
         raise InstallError('The existing gateway is not running; inspect it before updating.')
     if metadata['network'] not in container.get('NetworkSettings', {}).get('Networks', {}):
         raise InstallError('The running gateway is not attached to its recorded CloudTAK network.')
+    volume_users = run(['docker', 'ps', '--filter', f'volume={metadata["volume"]}',
+                        '--format', '{{.ID}}'], capture=True).stdout.split()
+    if set(volume_users) != set(ids):
+        raise InstallError('Another running container may be using the gateway data volume; '
+                           'stop shared users before updating.')
     image = container.get('Image', '')
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', image):
         raise InstallError('Could not identify the existing gateway image safely.')
@@ -505,6 +510,10 @@ def update_managed_installation(metadata, api, network):
         # Set before stopping: an interrupted or partially failed stop still needs recovery.
         old_stopped = True
         run(compose_prefix(INSTALL_ROOT / 'compose.yaml') + ['stop', 'gateway'])
+        volume_users = run(['docker', 'ps', '--filter', f'volume={metadata["volume"]}',
+                            '--format', '{{.ID}}'], capture=True).stdout.split()
+        if volume_users:
+            raise InstallError('Another running container is using the gateway data volume.')
         copy_and_verify_volume(metadata['volume'], volume, previous_image)
         run(compose_prefix(staged_config) + ['up', '-d', '--no-build', '--no-deps', '--wait', 'gateway'])
         check_local_health()

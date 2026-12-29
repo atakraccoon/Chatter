@@ -101,6 +101,7 @@ class InstallerTests(unittest.TestCase):
             names = set(packaged.namelist())
             for name in ('LICENSE', 'INSTALL.md', 'INFRATAK-CADDY.md', 'THIRD-PARTY-NOTICES.md',
                          'licenses/ws-MIT.txt', 'runtime/vendor-src/puff/puff.c',
+                         'licenses/container-base/alpine-packages.json', 'licenses/container-base/node-LICENSE.txt',
                          'source/runtime/vendor-src/puff/puff.c', 'gateway/session-monitor.mjs'):
                 self.assertIn(prefix + name, names)
             codec_sources = ('opus-decoder-0.7.12-upstream-source.tar.gz',
@@ -402,6 +403,23 @@ class ManagedUpdateTests(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, output, '')
         with mock.patch.object(installer, 'run', side_effect=fake_run):
             with self.assertRaisesRegex(installer.InstallError, 'volume differs'):
+                installer.inspect_managed_gateway(metadata)
+
+    def test_inspection_rejects_a_volume_shared_with_another_running_container(self):
+        metadata = {'volume': 'expected-volume', 'network': 'cloudtak_default'}
+        container = {'Image': 'sha256:' + 'a' * 64, 'State': {'Running': True},
+                     'Mounts': [{'Destination': '/data', 'Type': 'volume', 'Name': 'expected-volume'}],
+                     'NetworkSettings': {'Networks': {'cloudtak_default': {}}}}
+        def fake_run(args, **kwargs):
+            if args[:2] == ['docker', 'inspect']:
+                output = json.dumps([container])
+            elif '--filter' in args and 'volume=expected-volume' in args:
+                output = 'gateway\nother-container\n'
+            else:
+                output = 'gateway\n'
+            return subprocess.CompletedProcess(args, 0, output, '')
+        with mock.patch.object(installer, 'run', side_effect=fake_run):
+            with self.assertRaisesRegex(installer.InstallError, 'Another running container'):
                 installer.inspect_managed_gateway(metadata)
 
     def test_volume_verifier_detects_corrupted_content(self):

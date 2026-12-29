@@ -35,7 +35,9 @@ the beta is safe for production. Findings were reviewed against the local
   limits or replace rate limiting and load testing.
 - The gateway's Node/Alpine base is pinned to a multi-platform image digest
   verified for amd64 and arm64. Pinning prevents silent changes but also means
-  base-image security updates must be reviewed and applied deliberately.
+  base-image security updates must be reviewed and applied deliberately. The
+  package metadata for both platforms and Node/npm notices are inventoried;
+  individual Alpine copyright notices and source requirements need review.
 - The private history-backup artifact and identified old workflow runs were
   removed after the owner downloaded the backup; a follow-up check confirmed
   they were absent. Old commit objects may still be accessible by SHA and the
