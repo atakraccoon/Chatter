@@ -80,8 +80,8 @@ The fix still needs a clean-server test; see [Troubleshooting](TROUBLESHOOTING.m
    authentication. The code has payload limits, an initial-message timeout,
    and a global connection cap. Test concurrent use and consider per-client
    limits and proxy/server protections before exposing a public beta.
-5. **Medium — installation and device compatibility.** The dev.7 gateway,
-   fresh installer, actual two-way audio and SSO-disabled UI still need testing
+5. **Medium — installation and device compatibility.** The dev.9 gateway,
+   fresh installer, actual two-way audio and SSO-hidden UI still need testing
    with unmodified MeshRelay, CloudTAK 14.10, and stock iOS/Android clients.
    This environment cannot run the target VM or actual mobile apps. Existing
    installations need a live test of the new gateway upgrade and recovery.
