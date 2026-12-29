@@ -103,7 +103,8 @@ class InstallerTests(unittest.TestCase):
                          'TROUBLESHOOTING.md', 'SECURITY.md', 'INFRATAK-CADDY.md', 'THIRD-PARTY-NOTICES.md',
                          'licenses/ws-MIT.txt', 'runtime/vendor-src/puff/puff.c',
                          'licenses/container-base/alpine-packages.json', 'licenses/container-base/node-LICENSE.txt',
-                         'source/runtime/vendor-src/puff/puff.c', 'gateway/session-monitor.mjs'):
+                         'source/runtime/vendor-src/puff/puff.c', 'source/scripts/build-quickstart-pdf.py',
+                         'gateway/session-monitor.mjs'):
                 self.assertIn(prefix + name, names)
             self.assertEqual(packaged.read(prefix + 'docs/Chatter-Quick-Start.pdf'),
                              (SOURCE / 'runtime/dist/Chatter-Quick-Start.pdf').read_bytes())

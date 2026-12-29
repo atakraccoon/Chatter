@@ -70,7 +70,8 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
     for name in ('lib', 'runtime'):
         shutil.copytree(root / name, stage / 'source' / name,
                         ignore=shutil.ignore_patterns('dist', 'node_modules', '__pycache__'))
-    for name in ('scripts/build-runtime-offline.mjs', 'package.json', 'LICENSE', 'COPYRIGHT', 'THIRD-PARTY-NOTICES.md'):
+    for name in ('scripts/build-runtime-offline.mjs', 'scripts/build-quickstart-pdf.py',
+                 'package.json', 'LICENSE', 'COPYRIGHT', 'THIRD-PARTY-NOTICES.md'):
         dest = stage / 'source' / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, dest)
