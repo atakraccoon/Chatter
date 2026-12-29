@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.3.0-beta.1
+## 0.3.0-beta.2
+
+- Update the gateway's locked WebSocket dependency to `ws` 8.23.4, which
+  includes upstream denial-of-service fixes. The earlier beta.1 candidate
+  was withdrawn before public availability.
+- Carry forward the release preparation and functionality described below.
+
+## 0.3.0-beta.1 (private candidate)
 
 - Prepare the first public beta of the CloudTAK runtime plugin and guided
   MeshRelay gateway installer, with administrator, user, installation, update,

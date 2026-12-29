@@ -13,7 +13,7 @@ license. Preserve the notices below when distributing the relevant artifacts.
 | libopus | Embedded in the upstream decoder | BSD-3-Clause; full notice in [runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md) |
 | `puff` | WASM decompression code; altered upstream source is included and was rebuilt to identical bytes | zlib-style terms; [licenses/puff-upstream.h](licenses/puff-upstream.h) and [runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md) |
 | `@eshaz/web-worker` | 1.2.2 dependency in the upstream decoder lockfile; the offline builder supplies the browser's `Worker` instead of copying the Node worker implementation | Apache-2.0; [licenses/web-worker-Apache-2.0.txt](licenses/web-worker-Apache-2.0.txt) |
-| `ws` | 8.23.1; gateway Docker build installs the locked package | MIT; [licenses/ws-MIT.txt](licenses/ws-MIT.txt) |
+| `ws` | 8.23.4; gateway Docker build installs the locked package | MIT; [licenses/ws-MIT.txt](licenses/ws-MIT.txt) |
 | CloudTAK Plugin Sample | Sample / plugin API reference | MIT; [licenses/cloudtak-sample-MIT.txt](licenses/cloudtak-sample-MIT.txt) |
 | ReportLab | 4.4.10; used to generate the printable quick-start PDF | BSD-3-Clause; [license](licenses/documentation-tools/reportlab-4.4.10-LICENSE.txt) |
 | Pillow and charset-normalizer | 13.0.0 and 3.5.3; installed requirements of the PDF generator | MIT-CMU and MIT; [Pillow](licenses/documentation-tools/pillow-13.0.0-LICENSE.txt) · [charset-normalizer](licenses/documentation-tools/charset-normalizer-3.5.3-LICENSE.txt) |
