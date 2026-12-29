@@ -345,7 +345,7 @@ function decryptDevice(encoded, cloudTakUsername, mobile) {
         if (bytes.length < 30) return undefined;
         const iv = bytes.subarray(0, 12);
         const tag = bytes.subarray(12, 28);
-        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, iv);
+        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, iv, { authTagLength: 16 });
         decipher.setAAD(Buffer.from(cookieName, 'utf8'));
         decipher.setAuthTag(tag);
         const plaintext = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
@@ -442,7 +442,7 @@ function decryptEnrollmentState(cookieHeader, attemptId) {
     try {
         const bytes = Buffer.from(encoded, 'base64url');
         if (bytes.length < 30) return undefined;
-        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, bytes.subarray(0, 12));
+        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, bytes.subarray(0, 12), { authTagLength: 16 });
         decipher.setAAD(Buffer.from(cookieName, 'utf8'));
         decipher.setAuthTag(bytes.subarray(12, 28));
         const plaintext = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);

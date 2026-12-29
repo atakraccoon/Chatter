@@ -15,6 +15,9 @@ the beta is safe for production. Findings were reviewed against the local
 - HTTP sign-in work is limited to 32 concurrent requests and at most 256
   unclaimed native sessions. An integration test exercises both limits and
   recovery. These global limits do not replace per-client rate limiting.
+- Encrypted device-state and MeshRelay packet handling now explicitly requires
+  the existing 16-byte authentication-tag length. A test rejects an altered
+  saved-device token while preserving normal sign-in behavior.
 - Both bundled Opus-related WebAssembly modules were rebuilt byte for byte
   from pinned upstream source. See [docs/CODEC-PROVENANCE.md](docs/CODEC-PROVENANCE.md).
 - The original pinned Node image contained outdated BusyBox packages and
@@ -25,6 +28,12 @@ the beta is safe for production. Findings were reviewed against the local
 - The maintainer verified the MIT terms of the two decoder packages; their
   notices and copyright attribution are included. The optional official
   builder's separate notice issue is outside the distributed offline bundle.
+- A source scan identified missing explicit tag-length options, which were
+  added, and warnings for fixed enrollment HTML, an XML escaping helper, and
+  a loopback-only health-check URL, which were reviewed in context. Semgrep
+  reported partial parsing of the vendored puff C source, so that scan does
+  not establish full coverage of the dependency. A Gitleaks scan of the
+  candidate files and reachable Git history reported no matches.
 
 ## Addressed in the dev.7 candidate
 

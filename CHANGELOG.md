@@ -9,6 +9,8 @@
   the client. Regression coverage exercises a saved-device connection.
 - Bound concurrent HTTP sign-ins and pending account sessions to reduce resource
   exhaustion; operators should still use suitable proxy protections.
+- Specify the expected authentication-tag length for encrypted device state
+  and MeshRelay packets, matching the existing protocol and cookie format.
 - Update the gateway's pinned BusyBox packages and remove npm and Yarn from the
   running image after installation. Review scans covered x86-64 and ARM64.
 - Record source, license notices, SHA-256 hashes, and byte-for-byte rebuilds

@@ -94,14 +94,16 @@ test('manual enrollment enforces identity, device privacy, and sign-in capacity'
     assert.equal(result.deviceAvailable, true);
     assert.equal(typeof result.deviceToken, 'string');
     assert.equal(JSON.stringify(result).includes(body.code), false);
-    const config = (token) => fetch(`${base}/chatter/mobile/config`, {
-        headers: { origin, authorization: `Bearer ${token}`, 'x-chatter-device': result.deviceToken }
+    const config = (token, deviceToken = result.deviceToken) => fetch(`${base}/chatter/mobile/config`, {
+        headers: { origin, authorization: `Bearer ${token}`, 'x-chatter-device': deviceToken }
     }).then((response) => response.json());
     const ownerConfig = await config('alpha-token-123456');
     assert.equal(ownerConfig.deviceAvailable, true);
     assert.equal(ownerConfig.gatewayProtocol, 'chatter-runtime/1');
     assert.ok(ownerConfig.capabilities.includes('manual-enrollment-v1'));
     assert.equal((await config('bravo-token-123456')).deviceAvailable, false);
+    const tampered = (result.deviceToken[0] === 'A' ? 'B' : 'A') + result.deviceToken.slice(1);
+    assert.equal((await config('alpha-token-123456', tampered)).deviceAvailable, false);
     socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}/chatter/mobile/ws`, { origin });
     await once(socket, 'open');
     const received = once(socket, 'message');

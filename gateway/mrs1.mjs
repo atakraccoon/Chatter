@@ -83,7 +83,7 @@ function seal(key, nonce, plaintext, aad) {
 
 function open(key, nonce, ciphertextAndTag, aad) {
     if (ciphertextAndTag.length < 16) throw new Error('MeshRelay returned a short authentication reply');
-    const decipher = createDecipheriv('aes-256-gcm', key, nonce);
+    const decipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 });
     decipher.setAAD(aad);
     decipher.setAuthTag(ciphertextAndTag.subarray(-16));
     return Buffer.concat([
