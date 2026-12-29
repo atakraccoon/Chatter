@@ -96,12 +96,12 @@ follow its operator's network and proxy configuration process.
    gateway still needs attention.
 
 Then upload the matching Chatter runtime bundle and configure MeshRelay in
-Chatter's administrator settings. See [RUNTIME-REBUILD.md](RUNTIME-REBUILD.md)
-for the development status and remaining device tests.
+Chatter's [administrator settings](ADMIN-GUIDE.md). If a check fails, see
+[Troubleshooting](TROUBLESHOOTING.md).
 
 ## Future Marketplace installation
 
 The intended TAK Portal CloudTAK Marketplace integration should show this
 route and allow the operator to explicitly approve any proxy change. It is not
-yet a live Marketplace install and must not silently edit Caddy. See
-[marketplace/tak-portal/README.md](marketplace/tak-portal/README.md).
+yet a live Marketplace install and must not silently edit Caddy. See the
+[project README](README.md) for the current installation path.

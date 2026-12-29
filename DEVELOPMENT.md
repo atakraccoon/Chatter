@@ -1,5 +1,8 @@
 # Development and release gates
 
+Run the development commands below from a full repository checkout. The
+guided installation ZIP includes a source subset, not the whole test checkout.
+
 ## Runtime build
 
 This development candidate can be built without fetching the runtime npm

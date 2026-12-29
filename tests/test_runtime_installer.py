@@ -99,7 +99,8 @@ class InstallerTests(unittest.TestCase):
         prefix = f'chatter-guided-{installer.VERSION}/'
         with zipfile.ZipFile(archive) as packaged:
             names = set(packaged.namelist())
-            for name in ('LICENSE', 'INSTALL.md', 'INFRATAK-CADDY.md', 'THIRD-PARTY-NOTICES.md',
+            for name in ('LICENSE', 'README.md', 'INSTALL.md', 'ADMIN-GUIDE.md', 'USER-GUIDE.md',
+                         'TROUBLESHOOTING.md', 'SECURITY.md', 'INFRATAK-CADDY.md', 'THIRD-PARTY-NOTICES.md',
                          'licenses/ws-MIT.txt', 'runtime/vendor-src/puff/puff.c',
                          'licenses/container-base/alpine-packages.json', 'licenses/container-base/node-LICENSE.txt',
                          'source/runtime/vendor-src/puff/puff.c', 'gateway/session-monitor.mjs'):

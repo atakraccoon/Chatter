@@ -1,82 +1,79 @@
 # Chatter for CloudTAK
 
-Chatter is an **experimental runtime plugin** that connects CloudTAK users to
-MeshRelay push-to-talk voice through a separate Chatter gateway. This repository
-is preparing for a public beta; the current dev.8 candidate is **not yet a
-verified public release**.
+Chatter connects CloudTAK to MeshRelay push-to-talk voice. It has two parts: a
+runtime plugin uploaded in CloudTAK and a small gateway installed beside your
+server. The same plugin is intended for CloudTAK web and the stock iOS and
+Android apps.
+
+**Status:** this is an experimental development candidate, not a verified
+public release. CloudTAK 14.10.0 is the development baseline. Fresh installs,
+updates, account and guest audio, and mobile behavior still need the testing
+listed in [CODE_REVIEW.md](CODE_REVIEW.md).
+
+> **Known dev.8 issue:** A fresh gateway can reject **Save Chatter settings**
+> with a message about an enrollment URL even though organization sign-in is
+> hidden. See [the troubleshooting guide](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
+
+## Start here
+
+| I want to… | Guide |
+| --- | --- |
+| Install Chatter on an InfraTAK server | [Installation and updates](INSTALL.md) |
+| Configure MeshRelay and Chatter sign-in options | [Administrator guide](ADMIN-GUIDE.md) |
+| Sign in, talk, switch channels, or change audio | [User guide](USER-GUIDE.md) |
+| Diagnose an installation, sign-in, or audio problem | [Troubleshooting](TROUBLESHOOTING.md) |
+| Set up the InfraTAK Caddy route manually | [Caddy route guide](INFRATAK-CADDY.md) |
+| Build, test, or prepare a release | [Development](DEVELOPMENT.md) · [Release checklist](RELEASING.md) |
 
 ## What you need
 
-- A working CloudTAK server and a CloudTAK system administrator account.
-- MeshRelayServer and a test account or guest event. Chatter does not require
-  modifying MeshRelayServer.
-- An Ubuntu/InfraTAK host with Docker Compose, with CloudTAK and MeshRelay on
-  the same host for the guided installer. A reverse proxy must route CloudTAK's
-  `/chatter` and `/chatter/*` requests to the gateway.
-- Desktop CloudTAK web or an official Android or iOS CloudTAK app. CloudTAK
-  server 14.10.0 is the development baseline; exact app, OS, codec and server
-  compatibility still needs physical-device testing.
+- A working CloudTAK server, an administrator account, and an HTTPS address
+  reachable by users. Each Chatter user still signs in to CloudTAK.
+- MeshRelayServer and an account or a configured MeshRelay web guest event.
+- An Ubuntu/InfraTAK host running CloudTAK, MeshRelay, Docker Compose, and
+  systemd Caddy on the same machine for the guided installation described here.
+- SSH and `sudo` access for the guided gateway installation. The installer can
+  add the Caddy route after showing it and receiving your confirmation.
 
-The plugin is uploaded through CloudTAK's plugin administration; it does not
-require a CloudTAK source change or rebuild. A gateway and an owner-approved
-proxy route are still required. TAK Portal marketplace publication is a future
-goal; a catalog entry in this repository does not make it available there.
-The guided installer still requires SSH and `sudo`; it detects and updates its
-own existing gateway installations while retaining the prior data volume for
-rollback. Updates briefly interrupt voice and do not change Caddy.
+Chatter's runtime installation does not rebuild CloudTAK or modify
+MeshRelayServer. TAK Portal Marketplace support is a future goal; Chatter is not
+currently available through that marketplace.
 
 ## Downloads
 
-When a release is published, use the repository's **Releases** page and pick
-one version:
+When a version is available, get matching files from the repository's
+[Releases page](https://github.com/atakraccoon/Chatter/releases):
 
-- `chatter-guided-VERSION.zip`: guided gateway installer and the matching
-  CloudTAK runtime plugin archive, source inputs and license notices.
-- `chatter-mobile-VERSION.tar.gz`: plugin archive alone, for a gateway already
-  installed at the matching version. Upload it without extracting it.
-- `SHA256SUMS`: checksums for confirming the downloaded files match the release.
+- **`chatter-guided-VERSION.zip`** — gateway installer and the matching plugin;
+  start here for a new install or a guided gateway update.
+- **`chatter-mobile-VERSION.tar.gz`** — plugin alone, for a matching gateway.
+- **`SHA256SUMS`** — checksums for the release downloads.
+- **Upstream codec source archives** — source snapshots also included in the
+  guided ZIP. See [third-party notices](THIRD-PARTY-NOTICES.md).
 
-A checksum detects accidental corruption; it does not authenticate a file if
-an attacker can change both the download and the checksum. No release assets
-are promised until they are built, tested and published. See
-[INSTALL.md](INSTALL.md) and [CHANGELOG.md](CHANGELOG.md).
+The [installation guide](INSTALL.md) explains how to check the download, run
+the installer, and upload the plugin. Checksums detect corruption but do not
+authenticate files if both the file and its checksum are replaced.
 
-## What the beta does
+## Features and current limits
 
-- MeshRelay username/password and configured guest-event sign-in.
-- Voice channels, foreground receive audio and push-to-talk from the panel or
-  floating map control, with audio device selection where supported.
-- Administrator settings for the MeshRelay endpoint, server identity,
-  available sign-in methods, guest events and callsign behavior.
+Chatter offers MeshRelay account sign-in and administrator-configured guest
+events, voice channels, a push-to-talk control, and microphone and output
+choices where the device supports them. Guest events are guest access to
+MeshRelay; they do not bypass the CloudTAK login.
 
-Organization/Authentik sign-in is **not offered by this runtime UI** while its
-upstream enrollment flow is being resolved. Existing gateway code and saved
-configuration remain in place; hiding the UI is not an authorization boundary.
-CloudTAK and MeshRelay access policies remain important. Account and guest
-features, audio codecs and button positions must be tested on each supported
-device before public release. Audio must be explicitly enabled. The microphone
-can remain on during a temporary disconnect while Chatter attempts to reconnect;
-the panel shows its state and provides a way to turn it off. Operating systems
-may suspend audio. Continuous screen-off listening and Bluetooth hardware PTT
-are not promised.
+Organization/Authentik sign-in is hidden while enrollment problems are being
+resolved. Existing gateway code and saved settings remain in place; hiding the
+UI does not block direct backend requests. Keep CloudTAK open during voice use.
+Screen-off listening, background receive audio, and Bluetooth hardware PTT are
+not established capabilities of the stock apps. See the [user guide](USER-GUIDE.md)
+for microphone and connection status, interruptions, and sign-out.
 
-## Development
+## Security and license
 
-The project includes a runtime plugin (`runtime/` and shared `lib/`), a gateway
-(`gateway/`), a guided installer (`scripts/`), and legacy build-time components.
-The latter are not the runtime installation path. See [DEVELOPMENT.md](DEVELOPMENT.md)
-for build and test commands and unresolved release gates.
+Protect the gateway data volume, device credentials, CloudTAK tokens, and guest
+invite URLs. Report security concerns privately using [SECURITY.md](SECURITY.md).
 
-## Security and privacy
-
-Treat the gateway data volume, device tokens, CloudTAK tokens and guest invite
-links as sensitive. Never post them in issues. See [SECURITY.md](SECURITY.md).
-The guided installer requests confirmation before adding a Caddy site include.
-It does not automatically modify MeshRelay or rebuild CloudTAK.
-
-## License and acknowledgments
-
-Copyright © 2026 Camden Bell (ATAK Raccoon). Chatter's original code is
-[AGPL-3.0-only](LICENSE). Third-party notices, licenses and outstanding source
-provenance checks are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
-Thanks to the CloudTAK, MeshRelayServer and InfraTAK communities.
+Chatter's original code is Copyright © 2026 Camden Bell (ATAK Raccoon) and is
+licensed under [AGPL-3.0-only](LICENSE). Third-party notices and unresolved
+release checks are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

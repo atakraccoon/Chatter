@@ -41,9 +41,17 @@ Verify checksums with `cd runtime/dist && sha256sum -c SHA256SUMS`. A checksum
 only confirms consistency with the published checksum file; it is not an
 independent signature or guarantee that a package is safe.
 
-## Create a draft in GitHub
+## Prepare and publish a release in GitHub
 
-Only after the gates above pass:
+A private development draft may be prepared before the gates pass so the owner
+can test its downloads. Label it clearly as a draft for controlled testing.
+The existing private dev.8 draft was built from commit `21e6bea1aeb5`; later
+documentation commits do not change its existing archives. Do not replace a
+tested file with different bytes under the same version; give the next
+candidate a new version and build all matching assets from its reviewed commit.
+
+Before publishing a release or changing repository visibility, complete the
+gates above. To prepare the next draft:
 
 1. On the repository's GitHub page, select **Releases → Draft a new release**.
 2. Choose or create the version tag for the exact reviewed commit. Confirm the

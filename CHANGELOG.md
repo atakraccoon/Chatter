@@ -14,6 +14,9 @@
 - Lock and inventory the runtime build dependencies, record missing upstream
   license files, and package pinned decoder and libopus source snapshots in CI.
 - Pin the gateway's multi-platform Node/Alpine base image by digest.
+- Expand the installation, administrator, user, Caddy, and troubleshooting
+  guides and link them from the README. Document the confirmed fresh-dev.8
+  settings-save issue while a fix is prepared.
 
 The update is a development candidate. Automated tests cannot establish a
 successful migration on every host or replace the device tests below.
