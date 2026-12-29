@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from contextlib import contextmanager
 
-VERSION = '0.3.0-beta.1'
+VERSION = '0.3.0-beta.2'
 PROJECT = 'chatter-runtime-gateway'
 INSTALL_ROOT = Path('/var/lib/cloudtak-chatter-runtime')
 PACKAGE_ROOT = Path(__file__).resolve().parent

@@ -52,7 +52,7 @@ Copy both files to your VM using your normal file-transfer method. For example,
 replace `YOUR_SSH_HOST` with the SSH name or address you already use:
 
 ```sh
-scp ~/Downloads/chatter-guided-0.3.0-beta.1.zip ~/Downloads/SHA256SUMS \
+scp ~/Downloads/chatter-guided-0.3.0-beta.2.zip ~/Downloads/SHA256SUMS \
   ubuntu@YOUR_SSH_HOST:~/
 ```
 
@@ -62,7 +62,7 @@ session open.
 
 ```sh
 cd ~
-CH_VERSION="0.3.0-beta.1"
+CH_VERSION="0.3.0-beta.2"
 CH_ZIP="chatter-guided-${CH_VERSION}.zip"
 sha256sum "$CH_ZIP"
 cat SHA256SUMS

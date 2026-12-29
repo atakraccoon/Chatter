@@ -20,6 +20,11 @@ the beta is safe for production. Findings were reviewed against the local
   saved-device token while preserving normal sign-in behavior.
 - Both bundled Opus-related WebAssembly modules were rebuilt byte for byte
   from pinned upstream source. See [docs/CODEC-PROVENANCE.md](docs/CODEC-PROVENANCE.md).
+- A later Dependabot review identified published denial-of-service advisories
+  in the gateway's initially pinned `ws` 8.23.1 despite an earlier clean npm
+  audit result. The public beta pins 8.23.4, which contains the upstream fixes.
+  Per-message compression is disabled, but not all advisories rely on it.
+  Dependency audits may miss advisories and are not a substitute for review.
 - The original pinned Node image contained outdated BusyBox packages and
   bundled package-manager advisories. The gateway now pins BusyBox packages to
   Alpine's `1.38.0-r13` and removes npm and Yarn after its build. On
