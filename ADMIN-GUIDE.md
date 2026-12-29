@@ -7,7 +7,7 @@ to change MeshRelayServer or rebuild CloudTAK to configure them.
 > **dev.8 fresh-install issue:** The first settings save can fail with an
 > enrollment-URL message even though that option is hidden. See
 > [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
-> A fix is being prepared; retain your gateway data.
+> The dev.9 candidate includes a fix. Keep your gateway data when updating.
 
 ## Open the settings
 

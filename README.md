@@ -10,9 +10,9 @@ public release. CloudTAK 14.10.0 is the development baseline. Fresh installs,
 updates, account and guest audio, and mobile behavior still need the testing
 listed in [CODE_REVIEW.md](CODE_REVIEW.md).
 
-> **Known dev.8 issue:** A fresh gateway can reject **Save Chatter settings**
-> with a message about an enrollment URL even though organization sign-in is
-> hidden. See [the troubleshooting guide](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
+> **dev.8 issue:** A fresh gateway can reject **Save Chatter settings** with a
+> message about an enrollment URL even though organization sign-in is hidden.
+> The dev.9 candidate includes a fix; see [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
 
 ## Start here
 

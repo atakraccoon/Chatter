@@ -666,10 +666,18 @@ function parseAdminConfig(body) {
         throw new Error('The callsign prompt must be 48 characters or fewer and contain no line breaks or control characters.');
     }
     if (!host && meshRelayEnrollUrl) host = normalizedMeshRelayHost(new URL(meshRelayEnrollUrl).hostname);
-    if ((methods.native || methods.oidc) && (!host || !rawFingerprint)) {
+    // Existing installations can contain an enabled flag with no enrollment
+    // URL. The runtime UI hides this setting, so preserve the inert value while
+    // allowing unrelated settings to be saved. Do not allow a disabled or
+    // previously configured method to be newly changed into that state.
+    const preservingIncompleteOidc = methods.oidc && !meshRelayEnrollUrl
+        && runtimeConfig.methods.oidc === true && !runtimeConfig.meshRelayEnrollUrl;
+    if (methods.oidc && !meshRelayEnrollUrl && !preservingIncompleteOidc) {
+        throw new Error('Add the MeshRelay /enroll URL before enabling organization sign-in.');
+    }
+    if ((methods.native || (methods.oidc && meshRelayEnrollUrl)) && (!host || !rawFingerprint)) {
         throw new Error('Add the MeshRelay UDP host and its pinned fingerprint before enabling account sign-in.');
     }
-    if (methods.oidc && !meshRelayEnrollUrl) throw new Error('Add the MeshRelay /enroll URL before enabling organization sign-in.');
     return {
         meshRelayHost: host,
         meshRelayPort,

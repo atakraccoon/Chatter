@@ -59,7 +59,7 @@ class DockerUpdateTests(unittest.TestCase):
                     self.assertEqual(docker('exec', container, 'cat', '/data/device-cookie-key'), old_key)
                     self.assertEqual(json.loads(docker('exec', container, 'cat', '/data/chatter-config.json')), json.loads(sentinel))
                     first_volume = updated['volume']
-                    with mock.patch.object(installer, 'VERSION', '0.3.0-dev.9'), \
+                    with mock.patch.object(installer, 'VERSION', '0.3.0-dev.10'), \
                          mock.patch.object(installer, 'check_local_health', side_effect=[installer.InstallError('synthetic health failure'), None]):
                         with self.assertRaisesRegex(installer.InstallError, 'previous gateway was restored'):
                             installer.update_managed_installation(updated, 'test-cloudtak-api', network)

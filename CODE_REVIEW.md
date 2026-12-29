@@ -53,9 +53,10 @@ the beta is safe for production. Findings were reviewed against the local
 organization enrollment URL, the gateway defaults a hidden organization method
 to enabled. The runtime UI preserves it while hiding its controls, and the
 gateway rejects the first administrator settings save. This was reproduced
-against the dev.8 gateway with a mock CloudTAK system administrator. A separate
-fix and a fresh-install regression test are needed before recommending a new
-dev.8 installation; see [Troubleshooting](TROUBLESHOOTING.md).
+against the dev.8 gateway with a mock CloudTAK system administrator. The dev.9
+candidate preserves the inert setting while allowing unrelated account or guest
+settings to save, and regression tests cover existing organization settings.
+The fix still needs a clean-server test; see [Troubleshooting](TROUBLESHOOTING.md).
 
 1. **High — live token revocation semantics.** If CloudTAK is temporarily
    unavailable the gateway retries rather than immediately ending voice. A

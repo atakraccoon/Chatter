@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: 0.3.0-dev.9
+
+- Fix a fresh gateway rejecting administrator settings when a hidden
+  organization-sign-in flag is on but its enrollment URL is empty. Preserve
+  existing organization settings and keep that sign-in option hidden.
+- Include the installation, administrator, user, Caddy, and troubleshooting
+  guides in the guided installer package.
+
+The fix is covered by automated gateway tests and still requires fresh-server,
+upgrade, and mobile audio testing before public release.
+
 ## Unreleased: 0.3.0-dev.8
 
 - Add a guided update for previously guided gateway installations. The updater

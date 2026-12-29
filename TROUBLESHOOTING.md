@@ -17,10 +17,11 @@ settings**, even though the runtime UI does not show that option.
 
 This was reproduced on a fresh dev.8 gateway: a hidden organization-sign-in
 setting defaults on while its enrollment URL is empty. It can block saving
-account or guest settings. A fix is being prepared. Keep the gateway volume
+account or guest settings. The dev.9 candidate includes a fix; use the
+matching gateway and plugin together when testing it. Keep the gateway volume
 and your configuration details; do not enable SSO or patch MeshRelay merely to
-work around this Chatter bug. If your installation has the same message, record
-the Chatter version and report it to the Chatter maintainer.
+work around this Chatter bug. If the message persists on dev.9, record the
+gateway and plugin versions and report it to the Chatter maintainer.
 
 ## Installer stops before the gateway starts
 

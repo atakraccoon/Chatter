@@ -6,11 +6,9 @@ systemd Caddy. It uses SSH and `sudo`; it is not a marketplace install.
 Chatter's runtime plugin is uploaded to CloudTAK. The installer adds a separate
 gateway and does not rebuild CloudTAK or modify MeshRelayServer.
 
-> **Testing status:** dev.8 has a confirmed fresh-install settings issue. The
-> installer and plugin can be installed, but saving the first Chatter
-> administrator settings can fail with an enrollment-URL message. See
-> [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
-> Keep the installation and its data while the fix is prepared.
+> **Testing status:** dev.8 has a confirmed fresh-install settings-save issue.
+> The dev.9 candidate includes a fix, which still needs a fresh-server test.
+> See [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
 
 ## 1. Gather what you need
 
@@ -52,7 +50,7 @@ Copy both files to your VM using your normal file-transfer method. For example,
 replace `YOUR_SSH_HOST` with the SSH name or address you already use:
 
 ```sh
-scp ~/Downloads/chatter-guided-0.3.0-dev.8.zip ~/Downloads/SHA256SUMS \
+scp ~/Downloads/chatter-guided-0.3.0-dev.9.zip ~/Downloads/SHA256SUMS \
   ubuntu@YOUR_SSH_HOST:~/
 ```
 
@@ -62,7 +60,7 @@ session open.
 
 ```sh
 cd ~
-CH_VERSION="0.3.0-dev.8"
+CH_VERSION="0.3.0-dev.9"
 CH_ZIP="chatter-guided-${CH_VERSION}.zip"
 sha256sum "$CH_ZIP"
 cat SHA256SUMS
@@ -111,7 +109,7 @@ gateway responds; it does not prove MeshRelay sign-in or audio works.
    or enable Chatter, and restart the client if prompted.
 4. Open Chatter from the CloudTAK menu. Follow the
    [administrator guide](ADMIN-GUIDE.md) to configure the gateway before asking
-   users to sign in. The dev.8 issue noted above may block that first save.
+   users to sign in. The dev.8 issue noted above may block its first save.
 
 The ZIP and plugin must come from the same release. A CloudTAK login is still
 required for each user, including people joining a MeshRelay guest event.
