@@ -107,9 +107,11 @@ upstream WebAssembly compiler and reproducibility are still under review.
 print(output)
 print('SHA-256:', hashlib.sha256(output.read_bytes()).hexdigest())
 plugin_archive = root / 'runtime/dist' / installer.RUNTIME_TAR
+quickstart = root / 'runtime/dist/Chatter-Quick-Start.pdf'
+shutil.copyfile(root / 'docs/Chatter-Quick-Start.pdf', quickstart)
 checksums = root / 'runtime/dist' / 'SHA256SUMS'
 checksums.write_text(''.join(
     f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
-    for path in (output, plugin_archive, *[path for path in codec_sources if path.is_file()])
+    for path in (output, plugin_archive, quickstart, *[path for path in codec_sources if path.is_file()])
 ))
 print('Checksums:', checksums)

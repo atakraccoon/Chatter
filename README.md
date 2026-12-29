@@ -48,6 +48,8 @@ When a version is available, get matching files from the repository's
 - **`chatter-guided-VERSION.zip`** — gateway installer and the matching plugin;
   start here for a new install or a guided gateway update.
 - **`chatter-mobile-VERSION.tar.gz`** — plugin alone, for a matching gateway.
+- **`Chatter-Quick-Start.pdf`** — a printable three-page installation and
+  troubleshooting reference, also included in the guided ZIP.
 - **`SHA256SUMS`** — checksums for the release downloads.
 - **Upstream codec source archives** — source snapshots also included in the
   guided ZIP. See [third-party notices](THIRD-PARTY-NOTICES.md).

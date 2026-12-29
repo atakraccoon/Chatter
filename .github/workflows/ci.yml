@@ -86,6 +86,7 @@ jobs:
           path: |
             runtime/dist/chatter-guided-*.zip
             runtime/dist/chatter-mobile-*.tar.gz
+            runtime/dist/Chatter-Quick-Start.pdf
             runtime/dist/opus-decoder-*-upstream-source.tar.gz
             runtime/dist/libopus-*-upstream-source.tar.gz
             runtime/dist/SHA256SUMS

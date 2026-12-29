@@ -105,6 +105,8 @@ class InstallerTests(unittest.TestCase):
                          'licenses/container-base/alpine-packages.json', 'licenses/container-base/node-LICENSE.txt',
                          'source/runtime/vendor-src/puff/puff.c', 'gateway/session-monitor.mjs'):
                 self.assertIn(prefix + name, names)
+            self.assertEqual(packaged.read(prefix + 'docs/Chatter-Quick-Start.pdf'),
+                             (SOURCE / 'runtime/dist/Chatter-Quick-Start.pdf').read_bytes())
             codec_sources = ('opus-decoder-0.7.12-upstream-source.tar.gz',
                              'libopus-ddbe483-upstream-source.tar.gz')
             if any((SOURCE / 'runtime/dist' / name).is_file() for name in codec_sources):
