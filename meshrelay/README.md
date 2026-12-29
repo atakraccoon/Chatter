@@ -1,3 +1,10 @@
+> **Archived experiment:** Do not apply this patch for the runtime candidate.
+> Chatter targets an unmodified MeshRelayServer; see [INSTALL.md](../INSTALL.md).
+
+> **Historical development document:** This file describes an older build or
+> prototype and may include obsolete versions or sign-in instructions. For
+> the current runtime candidate, start with [the installation guide](../INSTALL.md).
+
 # MeshRelay v4.20 Chatter handoff
 
 MeshRelayServer v4.20 already has OIDC-backed `/enroll`. Its page authenticates with the configured OIDC provider, links the verified `sub` to the directory-synced MeshRelay account, and issues a one-time phone code. Chatter uses the regular MRS1 device credential after that first exchange.

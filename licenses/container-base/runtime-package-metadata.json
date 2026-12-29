@@ -1,0 +1,356 @@
+{
+  "amd64": {
+    "packages": [
+      {
+        "name": "alpine-baselayout",
+        "version": "3.8.0-r0",
+        "license": "GPL-2.0-only",
+        "origin": "alpine-baselayout",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout",
+        "aportsCommit": "5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65/main/alpine-baselayout"
+      },
+      {
+        "name": "alpine-baselayout-data",
+        "version": "3.8.0-r0",
+        "license": "GPL-2.0-only",
+        "origin": "alpine-baselayout",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout",
+        "aportsCommit": "5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65/main/alpine-baselayout"
+      },
+      {
+        "name": "alpine-keys",
+        "version": "2.6-r0",
+        "license": "MIT",
+        "origin": "alpine-keys",
+        "homepage": "https://alpinelinux.org",
+        "aportsCommit": "b9f23becced4d7b3ccc0fa0f28530243ccd314a0",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/b9f23becced4d7b3ccc0fa0f28530243ccd314a0/main/alpine-keys"
+      },
+      {
+        "name": "alpine-release",
+        "version": "3.25.1-r0",
+        "license": "MIT",
+        "origin": "alpine-base",
+        "homepage": "https://alpinelinux.org",
+        "aportsCommit": "23591324c1a3658d08c79dbf8ddda4dec89627a4",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/23591324c1a3658d08c79dbf8ddda4dec89627a4/main/alpine-base"
+      },
+      {
+        "name": "apk-tools",
+        "version": "3.0.12-r0",
+        "license": "GPL-2.0-only",
+        "origin": "apk-tools",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/apk-tools",
+        "aportsCommit": "74d7fe0883904788d06129b5afcdb6fc6e7a33ea",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/74d7fe0883904788d06129b5afcdb6fc6e7a33ea/main/apk-tools"
+      },
+      {
+        "name": "busybox",
+        "version": "1.38.0-r13",
+        "license": "GPL-2.0-only",
+        "origin": "busybox",
+        "homepage": "https://busybox.net/",
+        "aportsCommit": "4d62dac8d4f41291a4424ce7bc29773a53d72336",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d62dac8d4f41291a4424ce7bc29773a53d72336/main/busybox"
+      },
+      {
+        "name": "busybox-binsh",
+        "version": "1.38.0-r13",
+        "license": "GPL-2.0-only",
+        "origin": "busybox",
+        "homepage": "https://busybox.net/",
+        "aportsCommit": "4d62dac8d4f41291a4424ce7bc29773a53d72336",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d62dac8d4f41291a4424ce7bc29773a53d72336/main/busybox"
+      },
+      {
+        "name": "ca-certificates-bundle",
+        "version": "20261020-r0",
+        "license": "MPL-2.0 AND MIT",
+        "origin": "ca-certificates",
+        "homepage": "https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/",
+        "aportsCommit": "1c5642bff0a86736a8ae3a78f13977867add64ff",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/1c5642bff0a86736a8ae3a78f13977867add64ff/main/ca-certificates"
+      },
+      {
+        "name": "libapk",
+        "version": "3.0.12-r0",
+        "license": "GPL-2.0-only",
+        "origin": "apk-tools",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/apk-tools",
+        "aportsCommit": "74d7fe0883904788d06129b5afcdb6fc6e7a33ea",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/74d7fe0883904788d06129b5afcdb6fc6e7a33ea/main/apk-tools"
+      },
+      {
+        "name": "libatomic",
+        "version": "15.2.0-r9",
+        "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+        "origin": "gcc",
+        "homepage": "https://gcc.gnu.org",
+        "aportsCommit": "21530a8b7b00b34c648a6b3744d461f32203a885",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/21530a8b7b00b34c648a6b3744d461f32203a885/main/gcc"
+      },
+      {
+        "name": "libcrypto3",
+        "version": "3.5.10-r0",
+        "license": "Apache-2.0",
+        "origin": "openssl",
+        "homepage": "https://www.openssl.org/",
+        "aportsCommit": "50ad5d792191f346db948d0ca6614c561e3d3b4b",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/50ad5d792191f346db948d0ca6614c561e3d3b4b/main/openssl"
+      },
+      {
+        "name": "libgcc",
+        "version": "15.2.0-r9",
+        "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+        "origin": "gcc",
+        "homepage": "https://gcc.gnu.org",
+        "aportsCommit": "21530a8b7b00b34c648a6b3744d461f32203a885",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/21530a8b7b00b34c648a6b3744d461f32203a885/main/gcc"
+      },
+      {
+        "name": "libssl3",
+        "version": "3.5.10-r0",
+        "license": "Apache-2.0",
+        "origin": "openssl",
+        "homepage": "https://www.openssl.org/",
+        "aportsCommit": "50ad5d792191f346db948d0ca6614c561e3d3b4b",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/50ad5d792191f346db948d0ca6614c561e3d3b4b/main/openssl"
+      },
+      {
+        "name": "libstdc++",
+        "version": "15.2.0-r9",
+        "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+        "origin": "gcc",
+        "homepage": "https://gcc.gnu.org",
+        "aportsCommit": "21530a8b7b00b34c648a6b3744d461f32203a885",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/21530a8b7b00b34c648a6b3744d461f32203a885/main/gcc"
+      },
+      {
+        "name": "musl",
+        "version": "1.2.6-r7",
+        "license": "MIT",
+        "origin": "musl",
+        "homepage": "https://musl.libc.org/",
+        "aportsCommit": "68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl"
+      },
+      {
+        "name": "musl-utils",
+        "version": "1.2.6-r7",
+        "license": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+        "origin": "musl",
+        "homepage": "https://musl.libc.org/",
+        "aportsCommit": "68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl"
+      },
+      {
+        "name": "scanelf",
+        "version": "1.3.11-r0",
+        "license": "GPL-2.0-only",
+        "origin": "pax-utils",
+        "homepage": "https://wiki.gentoo.org/wiki/Hardened/PaX_Utilities",
+        "aportsCommit": "b52be3442ea62ff9338745ccac4792fd4c57ab46",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/b52be3442ea62ff9338745ccac4792fd4c57ab46/main/pax-utils"
+      },
+      {
+        "name": "ssl_client",
+        "version": "1.38.0-r13",
+        "license": "GPL-2.0-only",
+        "origin": "busybox",
+        "homepage": "https://busybox.net/",
+        "aportsCommit": "4d62dac8d4f41291a4424ce7bc29773a53d72336",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d62dac8d4f41291a4424ce7bc29773a53d72336/main/busybox"
+      },
+      {
+        "name": "zlib",
+        "version": "1.4-r0",
+        "license": "Zlib",
+        "origin": "zlib",
+        "homepage": "https://zlib.net/",
+        "aportsCommit": "b2950bb0ed4be3c96c018350a4d1848316bf211c",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/b2950bb0ed4be3c96c018350a4d1848316bf211c/main/zlib"
+      }
+    ],
+    "licenseFiles": [
+      "/usr/local/LICENSE"
+    ]
+  },
+  "arm64": {
+    "packages": [
+      {
+        "name": "alpine-baselayout",
+        "version": "3.8.0-r0",
+        "license": "GPL-2.0-only",
+        "origin": "alpine-baselayout",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout",
+        "aportsCommit": "5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65/main/alpine-baselayout"
+      },
+      {
+        "name": "alpine-baselayout-data",
+        "version": "3.8.0-r0",
+        "license": "GPL-2.0-only",
+        "origin": "alpine-baselayout",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/alpine-baselayout",
+        "aportsCommit": "5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/5b1304f9d08f9bd7f8780f7d0cf47f99518b6a65/main/alpine-baselayout"
+      },
+      {
+        "name": "alpine-keys",
+        "version": "2.6-r0",
+        "license": "MIT",
+        "origin": "alpine-keys",
+        "homepage": "https://alpinelinux.org",
+        "aportsCommit": "b9f23becced4d7b3ccc0fa0f28530243ccd314a0",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/b9f23becced4d7b3ccc0fa0f28530243ccd314a0/main/alpine-keys"
+      },
+      {
+        "name": "alpine-release",
+        "version": "3.25.1-r0",
+        "license": "MIT",
+        "origin": "alpine-base",
+        "homepage": "https://alpinelinux.org",
+        "aportsCommit": "23591324c1a3658d08c79dbf8ddda4dec89627a4",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/23591324c1a3658d08c79dbf8ddda4dec89627a4/main/alpine-base"
+      },
+      {
+        "name": "apk-tools",
+        "version": "3.0.12-r0",
+        "license": "GPL-2.0-only",
+        "origin": "apk-tools",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/apk-tools",
+        "aportsCommit": "74d7fe0883904788d06129b5afcdb6fc6e7a33ea",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/74d7fe0883904788d06129b5afcdb6fc6e7a33ea/main/apk-tools"
+      },
+      {
+        "name": "busybox",
+        "version": "1.38.0-r13",
+        "license": "GPL-2.0-only",
+        "origin": "busybox",
+        "homepage": "https://busybox.net/",
+        "aportsCommit": "4d62dac8d4f41291a4424ce7bc29773a53d72336",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d62dac8d4f41291a4424ce7bc29773a53d72336/main/busybox"
+      },
+      {
+        "name": "busybox-binsh",
+        "version": "1.38.0-r13",
+        "license": "GPL-2.0-only",
+        "origin": "busybox",
+        "homepage": "https://busybox.net/",
+        "aportsCommit": "4d62dac8d4f41291a4424ce7bc29773a53d72336",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d62dac8d4f41291a4424ce7bc29773a53d72336/main/busybox"
+      },
+      {
+        "name": "ca-certificates-bundle",
+        "version": "20261020-r0",
+        "license": "MPL-2.0 AND MIT",
+        "origin": "ca-certificates",
+        "homepage": "https://www.mozilla.org/en-US/about/governance/policies/security-group/certs/",
+        "aportsCommit": "1c5642bff0a86736a8ae3a78f13977867add64ff",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/1c5642bff0a86736a8ae3a78f13977867add64ff/main/ca-certificates"
+      },
+      {
+        "name": "libapk",
+        "version": "3.0.12-r0",
+        "license": "GPL-2.0-only",
+        "origin": "apk-tools",
+        "homepage": "https://gitlab.alpinelinux.org/alpine/apk-tools",
+        "aportsCommit": "74d7fe0883904788d06129b5afcdb6fc6e7a33ea",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/74d7fe0883904788d06129b5afcdb6fc6e7a33ea/main/apk-tools"
+      },
+      {
+        "name": "libatomic",
+        "version": "15.2.0-r9",
+        "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+        "origin": "gcc",
+        "homepage": "https://gcc.gnu.org",
+        "aportsCommit": "21530a8b7b00b34c648a6b3744d461f32203a885",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/21530a8b7b00b34c648a6b3744d461f32203a885/main/gcc"
+      },
+      {
+        "name": "libcrypto3",
+        "version": "3.5.10-r0",
+        "license": "Apache-2.0",
+        "origin": "openssl",
+        "homepage": "https://www.openssl.org/",
+        "aportsCommit": "50ad5d792191f346db948d0ca6614c561e3d3b4b",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/50ad5d792191f346db948d0ca6614c561e3d3b4b/main/openssl"
+      },
+      {
+        "name": "libgcc",
+        "version": "15.2.0-r9",
+        "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+        "origin": "gcc",
+        "homepage": "https://gcc.gnu.org",
+        "aportsCommit": "21530a8b7b00b34c648a6b3744d461f32203a885",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/21530a8b7b00b34c648a6b3744d461f32203a885/main/gcc"
+      },
+      {
+        "name": "libssl3",
+        "version": "3.5.10-r0",
+        "license": "Apache-2.0",
+        "origin": "openssl",
+        "homepage": "https://www.openssl.org/",
+        "aportsCommit": "50ad5d792191f346db948d0ca6614c561e3d3b4b",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/50ad5d792191f346db948d0ca6614c561e3d3b4b/main/openssl"
+      },
+      {
+        "name": "libstdc++",
+        "version": "15.2.0-r9",
+        "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+        "origin": "gcc",
+        "homepage": "https://gcc.gnu.org",
+        "aportsCommit": "21530a8b7b00b34c648a6b3744d461f32203a885",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/21530a8b7b00b34c648a6b3744d461f32203a885/main/gcc"
+      },
+      {
+        "name": "musl",
+        "version": "1.2.6-r7",
+        "license": "MIT",
+        "origin": "musl",
+        "homepage": "https://musl.libc.org/",
+        "aportsCommit": "68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl"
+      },
+      {
+        "name": "musl-utils",
+        "version": "1.2.6-r7",
+        "license": "MIT AND BSD-2-Clause AND GPL-2.0-or-later",
+        "origin": "musl",
+        "homepage": "https://musl.libc.org/",
+        "aportsCommit": "68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/68e3a21a1aa6cc7d2b493f6dcf2e3489d85bccac/main/musl"
+      },
+      {
+        "name": "scanelf",
+        "version": "1.3.11-r0",
+        "license": "GPL-2.0-only",
+        "origin": "pax-utils",
+        "homepage": "https://wiki.gentoo.org/wiki/Hardened/PaX_Utilities",
+        "aportsCommit": "b52be3442ea62ff9338745ccac4792fd4c57ab46",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/b52be3442ea62ff9338745ccac4792fd4c57ab46/main/pax-utils"
+      },
+      {
+        "name": "ssl_client",
+        "version": "1.38.0-r13",
+        "license": "GPL-2.0-only",
+        "origin": "busybox",
+        "homepage": "https://busybox.net/",
+        "aportsCommit": "4d62dac8d4f41291a4424ce7bc29773a53d72336",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/4d62dac8d4f41291a4424ce7bc29773a53d72336/main/busybox"
+      },
+      {
+        "name": "zlib",
+        "version": "1.4-r0",
+        "license": "Zlib",
+        "origin": "zlib",
+        "homepage": "https://zlib.net/",
+        "aportsCommit": "b2950bb0ed4be3c96c018350a4d1848316bf211c",
+        "sourceRecipe": "https://gitlab.alpinelinux.org/alpine/aports/-/tree/b2950bb0ed4be3c96c018350a4d1848316bf211c/main/zlib"
+      }
+    ],
+    "licenseFiles": []
+  }
+}

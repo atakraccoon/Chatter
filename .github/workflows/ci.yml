@@ -1,0 +1,199 @@
+name: Chatter CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  package-checks:
+    name: package checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Chatter
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate gateway lockfile
+        run: npm ci --prefix gateway --ignore-scripts --no-audit --no-fund
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check gateway/server.mjs
+          node --check gateway/mrs1.mjs
+          node --check gateway/request-origin.mjs
+          node --check gateway/mobile-enrollment.mjs
+          node --check gateway/session-monitor.mjs
+          node --check gateway/enroll-complete.js
+          node --check meshrelay/enroll/chatter-handoff.js
+          node --check marketplace/tak-portal/validate-package.mjs
+
+      - name: Check installer syntax
+        run: bash -n scripts/install-cloudtak-gateway.sh
+
+      - name: Run package checks
+        run: |
+          node --test gateway/test/*.test.mjs tests/*.test.mjs
+          npm run test:marketplace
+
+  runtime-bundle:
+    name: Runtime bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check out pinned upstream decoder source
+        uses: actions/checkout@v4
+        with:
+          repository: eshaz/wasm-audio-decoders
+          ref: 5db1ecd6c3725e568f5b669355f766fe82410c2d
+          path: .upstream/decoder
+          persist-credentials: false
+      - name: Check out pinned libopus source
+        uses: actions/checkout@v4
+        with:
+          repository: xiph/opus
+          ref: ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+          path: .upstream/opus
+          persist-credentials: false
+      - name: Build and validate the development runtime bundle
+        env:
+          CHATTER_REQUIRE_DECODER_SOURCE: '1'
+        run: |
+          node scripts/check-runtime-license-inventory.mjs
+          npm --prefix runtime run build:offline
+          npm run test:runtime-bundle
+          python3 scripts/package-upstream-codec-source.py .upstream/decoder .upstream/opus
+          python3 scripts/package-runtime-guided.py
+      - name: Install installer test dependency
+        run: python3 -m pip install 'PyYAML==6.0.2'
+      - name: Test guided installer
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Upload development candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatter-runtime-candidate
+          path: |
+            runtime/dist/chatter-guided-*.zip
+            runtime/dist/chatter-mobile-*.tar.gz
+            runtime/dist/Chatter-Quick-Start.pdf
+            runtime/dist/opus-decoder-*-upstream-source.tar.gz
+            runtime/dist/libopus-*-upstream-source.tar.gz
+            runtime/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  official-plugin-builder:
+    name: Official CloudTAK runtime builder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked build dependencies without lifecycle scripts
+        run: npm ci --prefix runtime --ignore-scripts --no-audit --no-fund
+      - name: Verify the bundled codec WebAssembly hashes
+        run: node scripts/verify-codec-wasm.mjs
+      - name: Build and check the official plugin archive
+        run: |
+          npm --prefix runtime run build
+          archive=$(find runtime/dist -maxdepth 1 -name 'cloudtak-plugin-*.tar.gz' -print)
+          test -n "$archive"
+          cp "$archive" "runtime/dist/chatter-mobile-$(node -p "require('./runtime/package.json').version").tar.gz"
+          node runtime/verify-bundle.mjs
+
+  guided-update-docker:
+    name: Guided gateway update and rollback with Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check out the exact dev.8 gateway being upgraded
+        uses: actions/checkout@v4
+        with:
+          ref: 21e6bea1aeb543b0984d1dabb9b5afb737287153
+          path: .previous-gateway
+      - name: Test data preservation and rollback with real Docker volumes
+        env:
+          CHATTER_RUN_DOCKER_INTEGRATION: '1'
+          CHATTER_PREVIOUS_GATEWAY_SOURCE: ${{ github.workspace }}/.previous-gateway
+        run: |
+          set -o pipefail
+          python3 -m unittest discover -s tests -p 'test_docker_update.py' -v 2>&1 | tee "$RUNNER_TEMP/gateway-update-test.log"
+      - name: Summarize gateway update failures
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/gateway-update-test.log" ]; then
+            echo '### Gateway update test diagnostics' >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 100 "$RUNNER_TEMP/gateway-update-test.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  cloudtak-compatibility:
+    name: CloudTAK 14.10 compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Chatter
+        uses: actions/checkout@v4
+        with:
+          path: Chatter
+
+      - name: Check out CloudTAK 14.10.0
+        uses: actions/checkout@v4
+        with:
+          repository: dfpc-coe/CloudTAK
+          ref: v14.10.0
+          path: CloudTAK
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: |
+            CloudTAK/app/package-lock.json
+            CloudTAK/api/package-lock.json
+
+      - name: Install CloudTAK dependencies
+        run: |
+          npm ci --prefix CloudTAK/api
+          npm ci --prefix CloudTAK/app
+
+      - name: Add Chatter to the CloudTAK plugin tree
+        run: |
+          mkdir -p CloudTAK/app/plugins/Chatter
+          tar -C Chatter --exclude=.git --exclude=node_modules -cf - . \
+            | tar -C CloudTAK/app/plugins/Chatter -xf -
+
+      - name: Lint CloudTAK with the build-time plugin
+        run: |
+          set -o pipefail
+          npm run lint --prefix CloudTAK/app 2>&1 | tee "$RUNNER_TEMP/cloudtak-lint.log"
+
+      - name: Summarize lint errors
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/cloudtak-lint.log" ]; then
+            echo '### CloudTAK lint diagnostics' >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 100 "$RUNNER_TEMP/cloudtak-lint.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Type-check CloudTAK with the build-time plugin
+        run: npm run check --prefix CloudTAK/app
+
+      - name: Build CloudTAK with the build-time plugin
+        run: npm run build --prefix CloudTAK/app

@@ -1,10 +1,15 @@
 {
   "name": "cloudtak-chatter-plugin",
   "version": "0.1.0",
+  "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "vue-tsc --noEmit"
+    "check": "vue-tsc --noEmit",
+    "test:marketplace": "node marketplace/tak-portal/validate-package.mjs",
+    "test:gateway-origin": "node --test gateway/test/request-origin.test.mjs gateway/test/mobile-enrollment.test.mjs gateway/test/manual-enrollment.test.mjs",
+    "build:runtime": "npm --prefix runtime run build",
+    "test:runtime-bundle": "node runtime/verify-bundle.mjs"
   },
   "dependencies": {
     "@capacitor/preferences": "^9.0.2"

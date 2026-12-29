@@ -1,0 +1,42 @@
+services:
+  chatter-gateway:
+    build:
+      context: ./cloudtak-marketplace-plugins/chatter
+      dockerfile: gateway/Dockerfile
+    container_name: cloudtak-plugin-chatter-sidecar
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - api
+    environment:
+      CHATTER_GATEWAY_PORT: '8782'
+      CHATTER_DATA_DIR: /data
+      CLOUDTAK_API_ORIGIN: http://api:5000
+    volumes:
+      - chatter_gateway_data:/data
+    ports:
+      - '127.0.0.1:8782:8782'
+    expose:
+      - '8782'
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8782/healthz').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  chatter_gateway_data:
+    # This is the named volume used by the existing `--project-name chatter-gateway`
+    # deployment. Keeping the exact name preserves admin settings, guest URLs,
+    # and encrypted device-cookie keys during a Marketplace migration.
+    name: chatter-gateway_chatter_gateway_data

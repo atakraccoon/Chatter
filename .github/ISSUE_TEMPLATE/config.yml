@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Chatter setup guide
+    url: https://github.com/atakraccoon/Chatter/blob/main/README.md
+    about: Check the deployment notes before filing a setup issue.

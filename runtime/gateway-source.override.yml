@@ -1,0 +1,5 @@
+services:
+  chatter-gateway:
+    build:
+      context: ${CHATTER_BETA_SOURCE:?Set CHATTER_BETA_SOURCE to the extracted Chatter source directory}
+      dockerfile: gateway/Dockerfile

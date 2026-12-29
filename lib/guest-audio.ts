@@ -1,3 +1,5 @@
+import { AudioOutputRouter } from './audio-output.js';
+
 type GuestAudioFrameMessage = {
     type: 'capture-frame';
     sampleRate: number;
@@ -105,6 +107,8 @@ export class GuestAudioEngine {
 
     private readonly callbacks: GuestAudioCallbacks;
 
+    private readonly output: AudioOutputRouter;
+
     private readonly encoder: GuestAudioEncoderInstance;
 
     private readonly AudioDataType: GuestAudioDataConstructor;
@@ -143,6 +147,7 @@ export class GuestAudioEngine {
         this.AudioDataType = AudioDataType;
         this.EncodedChunkType = EncodedChunkType;
         this.callbacks = callbacks;
+        this.output = new AudioOutputRouter(context, processor);
         this.deviceId = stream.getAudioTracks()[0]?.getSettings().deviceId || '';
         this.processor.port.onmessage = (event: MessageEvent<GuestAudioFrameMessage>) => {
             if (event.data?.type !== 'capture-frame' || !(event.data.samples instanceof Float32Array)) return;
@@ -150,15 +155,13 @@ export class GuestAudioEngine {
         };
     }
 
-    static async create(deviceId: string, callbacks: GuestAudioCallbacks): Promise<GuestAudioEngine> {
+    static async create(deviceId: string, callbacks: GuestAudioCallbacks, workletUrl = WORKLET_URL): Promise<GuestAudioEngine> {
         const webCodecs = window as GuestWebCodecsWindow;
         const Encoder = webCodecs.AudioEncoder;
         const Decoder = webCodecs.AudioDecoder;
         const AudioDataType = webCodecs.AudioData;
         const EncodedChunkType = webCodecs.EncodedAudioChunk;
-        if (!Encoder || !Decoder || !AudioDataType || !EncodedChunkType
-            || !(await Encoder.isConfigSupported(ENCODER_CONFIG)).supported
-            || !(await Decoder.isConfigSupported(DECODER_CONFIG)).supported) {
+        if (!Encoder || !Decoder || !AudioDataType || !EncodedChunkType) {
             throw new Error('This browser does not support the MeshRelay guest Opus audio codec. Use a current Chrome or Safari browser.');
         }
         if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === 'undefined') {
@@ -178,7 +181,15 @@ export class GuestAudioEngine {
             };
             if (deviceId) audio.deviceId = { exact: deviceId };
             stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
-            await Promise.all([resumePromise, context.audioWorklet.addModule(WORKLET_URL)]);
+            const [encodeSupport, decodeSupport] = await Promise.all([
+                Encoder.isConfigSupported(ENCODER_CONFIG),
+                Decoder.isConfigSupported(DECODER_CONFIG),
+                resumePromise,
+                context.audioWorklet.addModule(workletUrl)
+            ]);
+            if (!encodeSupport.supported || !decodeSupport.supported) {
+                throw new Error('This device cannot encode and decode guest Opus audio. Try a MeshRelay account sign-in.');
+            }
             if (context.state === 'suspended') await context.resume();
             const processor = new AudioWorkletNode(context, 'chatter-ptt-audio', {
                 numberOfInputs: 1,
@@ -227,6 +238,14 @@ export class GuestAudioEngine {
         if (this.context.state !== 'running' && this.context.state !== 'closed') await this.context.resume();
     }
 
+    get outputSelectionSupported(): boolean {
+        return this.output.supported;
+    }
+
+    async setOutputDevice(deviceId: string): Promise<void> {
+        await this.output.select(deviceId);
+    }
+
     receiveGuestPacket(packet: ArrayBuffer, currentChannel: number | undefined, ownCallsign: string): void {
         const bytes = new Uint8Array(packet);
         if (bytes.length < 9 || bytes[0] !== 0xa0) return;
@@ -247,8 +266,7 @@ export class GuestAudioEngine {
         if (!Decoder || !webCodecs.EncodedAudioChunk) return;
         let entry = this.decoders.get(sender);
         if (!entry) {
-            let created: GuestAudioDecoderInstance | undefined;
-            created = new Decoder({
+            const created = new Decoder({
                 output: (frame) => {
                     try {
                         if (this.playbackMuted) return;
@@ -300,6 +318,7 @@ export class GuestAudioEngine {
             try { this.encoder.close(); } catch { /* Encoder may already be closed after a codec failure. */ }
         }
         this.source.disconnect();
+        this.output.close();
         this.processor.disconnect();
         this.stream.getTracks().forEach((track) => track.stop());
         if (this.context.state !== 'closed') void this.context.close();
