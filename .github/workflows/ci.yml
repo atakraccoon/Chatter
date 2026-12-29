@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out Chatter
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -48,19 +48,19 @@ jobs:
     name: Runtime bundle
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Check out pinned upstream decoder source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: eshaz/wasm-audio-decoders
           ref: 5db1ecd6c3725e568f5b669355f766fe82410c2d
           path: .upstream/decoder
           persist-credentials: false
       - name: Check out pinned libopus source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: xiph/opus
           ref: ddbe48383984d56acd9e1ab6a090c54ca6b735a6
@@ -97,7 +97,7 @@ jobs:
     name: Official CloudTAK runtime builder
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -118,9 +118,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check out the exact dev.8 gateway being upgraded
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: 21e6bea1aeb543b0984d1dabb9b5afb737287153
           path: .previous-gateway
@@ -146,12 +146,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out Chatter
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: Chatter
 
       - name: Check out CloudTAK 14.10.0
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: dfpc-coe/CloudTAK
           ref: v14.10.0
