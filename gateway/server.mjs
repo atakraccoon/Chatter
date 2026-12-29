@@ -1575,6 +1575,7 @@ webSockets.on('connection', (webSocket, request) => {
                     try {
                         webSocket.send(JSON.stringify({
                             type: 'session-error',
+                            cloudTakSessionError: true,
                             message: 'Your CloudTAK session has expired. Sign in to CloudTAK again.'
                         }));
                     } finally {

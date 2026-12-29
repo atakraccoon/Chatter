@@ -881,7 +881,14 @@ function handleGatewayMessage(event: MessageEvent, resumeIntent?: SessionResumeI
         status.value = reply.message || 'MeshRelay rejected the CloudTAK callsign. Correct it in CloudTAK Settings.';
         socket?.close();
     } else if (reply.type === 'session-error') {
-        channelToRestoreAfterCallsignChange = currentChannel.value;
+        if (reply.cloudTakSessionError) {
+            // Do not reconnect automatically or keep the microphone open after
+            // CloudTAK rejects the session. The socket close handler cleans up.
+            sessionResumeIntent.value = undefined;
+            channelToRestoreAfterCallsignChange = undefined;
+        } else {
+            channelToRestoreAfterCallsignChange = currentChannel.value;
+        }
         guestMode.value = false;
         authenticated.value = false;
         busy.value = false;

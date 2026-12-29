@@ -45,9 +45,9 @@ Stop if it differs. Extract into a new directory and run the installer. Replace
 `VERSION` in both commands with the matching archive version:
 
 ```sh
-mkdir -p ~/chatter-installer-VERSION
-python3 -m zipfile -e ~/chatter-guided-VERSION.zip ~/chatter-installer-VERSION
-sudo python3 ~/chatter-installer-VERSION/chatter-guided-VERSION/install.py
+CH_INSTALL_DIR="$(mktemp -d "$HOME/chatter-installer.XXXXXX")"
+python3 -m zipfile -e ~/chatter-guided-VERSION.zip "$CH_INSTALL_DIR"
+sudo python3 "$CH_INSTALL_DIR/chatter-guided-VERSION/install.py"
 ```
 
 The installer shows the CloudTAK network, a new gateway data volume and its

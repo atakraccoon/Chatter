@@ -7,6 +7,7 @@
   preserve existing backend functionality and saved configuration for future work.
 - Recheck the CloudTAK session periodically during connected voice sessions;
   reject a session when CloudTAK reports the token invalid or the identity changes.
+  A rejected session stops automatic reconnection and closes microphone access.
 - Package the matching runtime archive with the guided gateway installer and
   include license notices and runtime source inputs.
 - Document installation, troubleshooting, privacy and beta limitations.

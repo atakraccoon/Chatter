@@ -15,7 +15,9 @@ the beta is safe for production. Findings were reviewed against the local
 - Voice connections previously checked CloudTAK authorization only at socket
   setup. The gateway now rechecks the same token every minute and closes the
   socket when CloudTAK explicitly rejects it or reports a different username.
-  Tests cover the monitor and a mocked gateway/WebSocket revocation flow.
+  The runtime also clears reconnect intent on rejection, allowing the close
+  handler to stop microphone access. Tests cover the monitor, client decision,
+  and a mocked gateway/WebSocket revocation flow.
 - The old notices omitted the `puff` decompressor and upstream worker dependency.
   The candidate includes their notices and the upstream decoder lockfile. Full
   correspondence between the WASM binary and its exact source/toolchain

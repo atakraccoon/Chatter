@@ -51,10 +51,11 @@ upstream enrollment flow is being resolved. Existing gateway code and saved
 configuration remain in place; hiding the UI is not an authorization boundary.
 CloudTAK and MeshRelay access policies remain important. Account and guest
 features, audio codecs and button positions must be tested on each supported
-device before public release. The microphone is active only after the user
-explicitly enables audio, until disabled or disconnected; operating systems may
-suspend it. Continuous screen-off listening and Bluetooth hardware PTT are not
-promised.
+device before public release. Audio must be explicitly enabled. The microphone
+can remain on during a temporary disconnect while Chatter attempts to reconnect;
+the panel shows its state and provides a way to turn it off. Operating systems
+may suspend audio. Continuous screen-off listening and Bluetooth hardware PTT
+are not promised.
 
 ## Development
 

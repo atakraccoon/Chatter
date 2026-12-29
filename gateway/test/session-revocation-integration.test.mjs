@@ -94,6 +94,6 @@ test('a revoked CloudTAK identity closes an active gateway voice socket', async 
     revoked = true;
     const [code] = await closed;
     assert.equal(code, 1008);
-    assert.ok(messages.some((m) => m.type === 'session-error'));
+    assert.ok(messages.some((m) => m.type === 'session-error' && m.cloudTakSessionError === true));
     assert.equal(output.includes('valid-test-token-1234'), false);
 });
