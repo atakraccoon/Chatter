@@ -54,6 +54,11 @@ an update from the exact dev.8 gateway source, volume copying, an administrator
 settings save against a synthetic CloudTAK profile, and rollback. It does not
 replace a test with a live CloudTAK server or mobile devices.
 
+The printable quick start is generated from the repository root with
+`python3 scripts/build-quickstart-pdf.py`. Its build-tool versions and notices
+are recorded in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Regenerate
+it after version or content changes and visually review all pages.
+
 When the runtime lock changes, regenerate its review inventory from the
 repository root with `npm ci --prefix runtime --ignore-scripts`, followed by
 `node scripts/inventory-runtime-licenses.mjs` and

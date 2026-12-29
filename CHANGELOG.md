@@ -7,6 +7,7 @@
   existing organization settings and keep that sign-in option hidden.
 - Include the installation, administrator, user, Caddy, and troubleshooting
   guides in the guided installer package.
+- Add a three-page printable quick start and link the guides from the README.
 
 The fix is covered by automated gateway tests and still requires fresh-server,
 upgrade, and mobile audio testing before public release. CI also exercises a

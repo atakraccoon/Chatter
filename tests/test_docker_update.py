@@ -52,7 +52,8 @@ class DockerUpdateTests(unittest.TestCase):
                     container = docker('compose', '-p', project, '-f', str(config), 'ps', '-q', 'gateway')
                     image = docker('inspect', '--format', '{{.Image}}', container)
                     docker('run', '--detach', '--name', api_container, '--network', network,
-                           '--network-alias', 'api', '--entrypoint', 'node', image, '-e',
+                           '--network-alias', 'api', '--label', f'com.docker.compose.project={project}-fixture',
+                           '--label', 'com.docker.compose.service=fixture-api', '--entrypoint', 'node', image, '-e',
                            'require("http").createServer((q,r)=>{r.setHeader("content-type","application/json");'
                            'r.end(JSON.stringify({username:"fixture-admin",system_admin:true,tak_callsign:"TEST"}))})'
                            '.listen(5000,"0.0.0.0")')

@@ -19,6 +19,7 @@ listed in [CODE_REVIEW.md](CODE_REVIEW.md).
 | I want to… | Guide |
 | --- | --- |
 | Install Chatter on an InfraTAK server | [Installation and updates](INSTALL.md) |
+| Print a short installation and testing guide | [Quick start (PDF)](docs/Chatter-Quick-Start.pdf) |
 | Configure MeshRelay and Chatter sign-in options | [Administrator guide](ADMIN-GUIDE.md) |
 | Sign in, talk, switch channels, or change audio | [User guide](USER-GUIDE.md) |
 | Diagnose an installation, sign-in, or audio problem | [Troubleshooting](TROUBLESHOOTING.md) |

@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
         marker, f'RUNTIME_HASH = {installer.RUNTIME_HASH!r}', 1
     ))
     (stage / 'package-checksums.json').write_text(json.dumps(hashes, indent=2) + '\n')
-    for name in ('LICENSE', 'COPYRIGHT', 'README.md', 'INSTALL.md', 'ADMIN-GUIDE.md',
+    for name in ('LICENSE', 'COPYRIGHT', 'README.md', 'INSTALL.md', 'docs/Chatter-Quick-Start.pdf', 'ADMIN-GUIDE.md',
                  'USER-GUIDE.md', 'TROUBLESHOOTING.md', 'INFRATAK-CADDY.md', 'SECURITY.md',
                  'CHANGELOG.md', 'CODE_REVIEW.md', 'DEVELOPMENT.md', 'RELEASING.md',
                  'THIRD-PARTY-NOTICES.md', 'runtime/OPUS-NOTICES.md', 'runtime/package-lock.json'):

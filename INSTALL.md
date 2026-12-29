@@ -6,6 +6,8 @@ systemd Caddy. It uses SSH and `sudo`; it is not a marketplace install.
 Chatter's runtime plugin is uploaded to CloudTAK. The installer adds a separate
 gateway and does not rebuild CloudTAK or modify MeshRelayServer.
 
+For a shorter printable reference, see [Quick start (PDF)](docs/Chatter-Quick-Start.pdf).
+
 > **Testing status:** dev.8 has a confirmed fresh-install settings-save issue.
 > The dev.9 candidate includes a fix, which still needs a fresh-server test.
 > See [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
