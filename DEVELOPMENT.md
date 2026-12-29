@@ -50,7 +50,9 @@ Python installer tests require PyYAML. These tests include mocks and do not
 replace a live InfraTAK, CloudTAK, MeshRelay and mobile-device test.
 CI also runs `tests/test_docker_update.py` with
 `CHATTER_RUN_DOCKER_INTEGRATION=1` on an isolated Docker project. This exercises
-volume copying, gateway startup and rollback without a live CloudTAK server.
+an update from the exact dev.8 gateway source, volume copying, an administrator
+settings save against a synthetic CloudTAK profile, and rollback. It does not
+replace a test with a live CloudTAK server or mobile devices.
 
 When the runtime lock changes, regenerate its review inventory from the
 repository root with `npm ci --prefix runtime --ignore-scripts`, followed by

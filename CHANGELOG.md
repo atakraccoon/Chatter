@@ -9,7 +9,9 @@
   guides in the guided installer package.
 
 The fix is covered by automated gateway tests and still requires fresh-server,
-upgrade, and mobile audio testing before public release.
+upgrade, and mobile audio testing before public release. CI also exercises a
+Docker update from the dev.8 gateway with preserved settings and a mocked
+CloudTAK administrator profile.
 
 ## Unreleased: 0.3.0-dev.8
 

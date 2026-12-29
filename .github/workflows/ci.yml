@@ -116,9 +116,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the exact dev.8 gateway being upgraded
+        uses: actions/checkout@v4
+        with:
+          ref: 21e6bea1aeb543b0984d1dabb9b5afb737287153
+          path: .previous-gateway
       - name: Test data preservation and rollback with real Docker volumes
         env:
           CHATTER_RUN_DOCKER_INTEGRATION: '1'
+          CHATTER_PREVIOUS_GATEWAY_SOURCE: ${{ github.workspace }}/.previous-gateway
         run: |
           set -o pipefail
           python3 -m unittest discover -s tests -p 'test_docker_update.py' -v 2>&1 | tee "$RUNNER_TEMP/gateway-update-test.log"
