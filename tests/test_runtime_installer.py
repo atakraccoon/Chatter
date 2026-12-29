@@ -103,6 +103,12 @@ class InstallerTests(unittest.TestCase):
                          'licenses/ws-MIT.txt', 'runtime/vendor-src/puff/puff.c',
                          'source/runtime/vendor-src/puff/puff.c', 'gateway/session-monitor.mjs'):
                 self.assertIn(prefix + name, names)
+            codec_sources = ('opus-decoder-0.7.12-upstream-source.tar.gz',
+                             'libopus-ddbe483-upstream-source.tar.gz')
+            if any((SOURCE / 'runtime/dist' / name).is_file() for name in codec_sources):
+                for name in codec_sources:
+                    original = (SOURCE / 'runtime/dist' / name).read_bytes()
+                    self.assertEqual(packaged.read(prefix + 'upstream-source/' + name), original)
             checksums = json.loads(packaged.read(prefix + 'package-checksums.json'))
             for name, expected in checksums.items():
                 self.assertEqual(hashlib.sha256(packaged.read(prefix + name)).hexdigest(), expected)

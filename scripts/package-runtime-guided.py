@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 import shutil
 import tempfile
 import zipfile
@@ -17,6 +18,17 @@ if runtime_package['version'] != installer.VERSION:
     raise SystemExit('Installer and runtime package versions do not match.')
 archive_name = f'chatter-guided-{installer.VERSION}'
 output = root / 'runtime/dist' / (archive_name + '.zip')
+codec_sources = [
+    root / 'runtime/dist/opus-decoder-0.7.12-upstream-source.tar.gz',
+    root / 'runtime/dist/libopus-ddbe483-upstream-source.tar.gz',
+]
+present = [path.is_file() for path in codec_sources]
+if any(present) and not all(present):
+    raise SystemExit('Both upstream codec source archives are required when either is present.')
+if not all(present) and os.environ.get('CHATTER_REQUIRE_DECODER_SOURCE') == '1':
+    raise SystemExit('The upstream decoder source archives are required for this build.')
+if not all(present):
+    print('WARNING: upstream decoder source archives are missing; this package is for development only.')
 
 with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
     stage = Path(temp) / archive_name
@@ -45,6 +57,11 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
         shutil.copyfile(root / name, dest)
     shutil.copytree(root / 'licenses', stage / 'licenses')
     shutil.copytree(root / 'runtime/vendor-src', stage / 'runtime/vendor-src')
+    for path in codec_sources:
+        if path.is_file():
+            dest = stage / 'upstream-source' / path.name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest)
     # Include the source used for the runtime bundle and the offline builder.
     # The repository's pinned upstream decoder sources are documented in the
     # notices; a release must also verify and supply the full upstream inputs.
@@ -75,8 +92,9 @@ This is an unverified development candidate, not a TAK Portal marketplace instal
 Organization sign-in is unavailable in this beta. Screen-off and Bluetooth PTT
 are not promised. Keep the generated Docker volume and protect its contents.
 Consult the matching project documentation before installation.
-The source folder contains the runtime source and offline builder. See the
-third-party notices for the separately published Opus decoder source.
+The source folder contains the runtime source and offline builder. When present,
+upstream-source contains pinned decoder and libopus source snapshots. The exact
+upstream WebAssembly compiler and reproducibility are still under review.
 ''')
     installer.verify_package(stage)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -90,6 +108,6 @@ plugin_archive = root / 'runtime/dist' / installer.RUNTIME_TAR
 checksums = root / 'runtime/dist' / 'SHA256SUMS'
 checksums.write_text(''.join(
     f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
-    for path in (output, plugin_archive)
+    for path in (output, plugin_archive, *[path for path in codec_sources if path.is_file()])
 ))
 print('Checksums:', checksums)

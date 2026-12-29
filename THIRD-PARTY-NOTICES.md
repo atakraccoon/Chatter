@@ -32,9 +32,12 @@ The offline builder removes its source-map reference, wraps it, and includes
 its notices in the generated JavaScript.
 
 Upstream source: <https://github.com/eshaz/wasm-audio-decoders/tree/5db1ecd6c3725e568f5b669355f766fe82410c2d/src/opus-decoder>.
-Do not treat the URL alone as a completed corresponding-source review: before a
-public release, verify and make available the exact upstream codec, puff,
-toolchain inputs, and build instructions for the distributed decoder.
+CI builds separate archives of the pinned upstream decoder source and its
+libopus submodule and includes both in the guided ZIP. The packaging script
+checks the upstream commits, submodule pointer and vendored decoder bytes.
+These snapshots improve source availability; they do not establish which exact
+Emscripten compiler and toolchain produced the prebuilt WebAssembly. Verify
+the build inputs and reproducibility before a public release.
 
 ## Host software and build tools
 
@@ -50,20 +53,31 @@ inventory if an image is distributed.
 The developer manifests also name Vue (MIT), `@capacitor/preferences` (MIT),
 TypeScript (Apache-2.0), `vue-tsc` (MIT), `@tak-ps/plugin` (ISC metadata),
 `@tak-ps/vue-tabler`, MapLibre GL JS (BSD-3-Clause) and Vue Router (MIT).
-Upstream license copies for the identifiable dependencies are in `licenses/`;
-verify them against the exact package versions selected for a release. These are build or host
-dependencies, not all copied into the offline runtime bundle. The `runtime`
-manifest has no complete local lockfile and the official build has not been
-reproduced in this environment. Verify the full resolved dependency tree,
-licenses, notices, provenance and compatibility for the **actual release
-build** before publishing; this inventory is not a certification that every
-transitive package is accounted for.
+These are build or host dependencies; not all are copied into the offline
+runtime bundle. The runtime's resolved npm build dependencies are pinned in
+[runtime/package-lock.json](runtime/package-lock.json). The machine-readable
+[license inventory](licenses/build-inventory/index.json) records all 154 locked
+packages, including 27 optional platform packages fetched for inspection, and
+points to the original license files collected in the same directory. The
+inventory checker validates the package versions and notice checksums.
 
-**Unresolved license metadata:** At the time of this review,
-`@tak-ps/vue-tabler` upstream package metadata reports ISC while its repository
-`LICENSE` says MIT. The repository MIT text is included as found, not as a
-resolution of the conflict. Verify the exact resolved package and clarify its
-terms with the upstream maintainer before publishing a build that includes it.
-The current `@tak-ps/plugin` npm metadata says ISC, but its referenced source
-repository could not be verified in this review. Verify that package's shipped
-license and notices too.
+The exact `@tak-ps/plugin` 0.1.0, `opus-decoder` 0.7.12, and
+`@wasm-audio-decoders/common` 9.0.7 npm packages declare ISC, MIT, and MIT
+respectively, but did not contain a separate license file. The decoder's
+upstream README also identifies its original source as MIT, and the available
+MIT terms and author attribution are reproduced in the Opus notices. Do not
+mistake package metadata or a standard license template for a license file
+actually supplied in those npm tarballs. Their notice provenance remains open
+for review. The official builder successfully produced a structurally valid
+archive with this lockfile, but the published development candidate continues
+to use the tested offline builder.
+
+This inventory covers the runtime npm lock, not every dependency of the host
+CloudTAK build or the Node/Alpine container image. Review the exact release
+artifacts and image before claiming complete third-party coverage.
+
+**Unresolved license metadata:** `@tak-ps/vue-tabler` is not used by the
+runtime source or included in its build lock. Its upstream npm metadata reports
+ISC while its repository `LICENSE` says MIT. The repository MIT text is included
+as found, not as a resolution. Verify the exact package and clarify its terms
+before publishing any other build that includes it.

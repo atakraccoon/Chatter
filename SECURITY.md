@@ -7,6 +7,6 @@ reporting in the repository's security settings before this option is available.
 
 Please do not include passwords, access tokens, session cookies, guest-event
 invite URLs, private keys, or unredacted authentication logs in any public
-discussion. If the private reporting option is unavailable, contact the
-repository maintainer through their GitHub profile and do not publish details
-until a private channel is agreed.
+discussion. If the private reporting option is unavailable, email the maintainer
+at dev@atakraccoon.cc and do not publish details until a private channel is
+agreed.

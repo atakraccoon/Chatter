@@ -5,7 +5,10 @@ decoding code, and the `simple-yenc` decoding helper. The prebuilt decoder
 comes from the [wasm-audio-decoders source](https://github.com/eshaz/wasm-audio-decoders/tree/5db1ecd6c3725e568f5b669355f766fe82410c2d/src/opus-decoder).
 [simple-yenc](https://github.com/eshaz/simple-yenc) uses the MIT License.
 
-Copyright 2021-2026 Ethan Halsall (wasm-audio-decoders).
+Upstream identifies Ethan Halsall as the author of `wasm-audio-decoders` and
+declares its original source MIT licensed. The published decoder and common
+packages did not include a separate license file with a dated copyright notice;
+the standard MIT terms are reproduced below without asserting an upstream year.
 Copyright 2021-2023 Ethan Halsall (simple-yenc).
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

@@ -11,6 +11,9 @@
   gateway; it is not a substitute for broader rate limiting.
 - Clarify that CloudTAK plugin updates should remove the previous plugin record
   before uploading the matching archive.
+- Lock and inventory the runtime build dependencies, record missing upstream
+  license files, and package pinned decoder and libopus source snapshots in CI.
+- Pin the gateway's multi-platform Node/Alpine base image by digest.
 
 The update is a development candidate. Automated tests cannot establish a
 successful migration on every host or replace the device tests below.

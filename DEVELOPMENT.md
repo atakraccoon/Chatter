@@ -13,10 +13,17 @@ python3 scripts/package-runtime-guided.py
 
 The result is under `runtime/dist/`. The offline builder uses unstable Node
 internals, so pin and test the Node version. The official `@tak-ps/plugin`
-builder is another route but has not been verified against this candidate; its
-full dependency lockfile and license inventory are still needed. Do not publish
+builder has also produced a structurally valid archive using the runtime lock,
+but its output has not been tested on the target devices. Do not publish
 artifacts from a different builder without repeating compatibility and notice
 checks. Never commit runtime artifacts or credentials to source history.
+
+CI checks out the pinned upstream decoder and libopus commits, verifies the
+vendored decoder against the former, and archives their source alongside the
+candidate. Local development packages without those archives print a warning;
+set `CHATTER_REQUIRE_DECODER_SOURCE=1` when packaging a release candidate to
+make their absence an error. The precise upstream compiler and reproducible
+WASM build are still unverified.
 
 In a successful GitHub Actions run, the `chatter-runtime-candidate` artifact
 contains the matching guided ZIP, plugin archive and checksums for private
@@ -29,6 +36,7 @@ With the gateway's locked npm dependency installed and the runtime bundle built:
 
 ```sh
 npm ci --prefix gateway --ignore-scripts
+node scripts/check-runtime-license-inventory.mjs
 node --test gateway/test/*.test.mjs tests/*.test.mjs
 python3 scripts/package-runtime-guided.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
@@ -40,6 +48,14 @@ replace a live InfraTAK, CloudTAK, MeshRelay and mobile-device test.
 CI also runs `tests/test_docker_update.py` with
 `CHATTER_RUN_DOCKER_INTEGRATION=1` on an isolated Docker project. This exercises
 volume copying, gateway startup and rollback without a live CloudTAK server.
+
+When the runtime lock changes, regenerate its review inventory from the
+repository root with `npm ci --prefix runtime --ignore-scripts`, followed by
+`node scripts/inventory-runtime-licenses.mjs` and
+`node scripts/inventory-optional-licenses.mjs`. The second script downloads
+the exact locked optional npm packages without lifecycle scripts. Review the
+result and unresolved entries before committing it; the inventory is not legal
+certification and does not inventory CloudTAK or the container base image.
 
 ## Before public release
 

@@ -52,10 +52,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Check out pinned upstream decoder source
+        uses: actions/checkout@v4
+        with:
+          repository: eshaz/wasm-audio-decoders
+          ref: 5db1ecd6c3725e568f5b669355f766fe82410c2d
+          path: .upstream/decoder
+          persist-credentials: false
+      - name: Check out pinned libopus source
+        uses: actions/checkout@v4
+        with:
+          repository: xiph/opus
+          ref: ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+          path: .upstream/opus
+          persist-credentials: false
       - name: Build and validate the development runtime bundle
+        env:
+          CHATTER_REQUIRE_DECODER_SOURCE: '1'
         run: |
+          node scripts/check-runtime-license-inventory.mjs
           npm --prefix runtime run build:offline
           npm run test:runtime-bundle
+          python3 scripts/package-upstream-codec-source.py .upstream/decoder .upstream/opus
           python3 scripts/package-runtime-guided.py
       - name: Install installer test dependency
         run: python3 -m pip install 'PyYAML==6.0.2'
@@ -68,9 +86,29 @@ jobs:
           path: |
             runtime/dist/chatter-guided-*.zip
             runtime/dist/chatter-mobile-*.tar.gz
+            runtime/dist/opus-decoder-*-upstream-source.tar.gz
+            runtime/dist/libopus-*-upstream-source.tar.gz
             runtime/dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+
+  official-plugin-builder:
+    name: Official CloudTAK runtime builder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked build dependencies without lifecycle scripts
+        run: npm ci --prefix runtime --ignore-scripts --no-audit --no-fund
+      - name: Build and check the official plugin archive
+        run: |
+          npm --prefix runtime run build
+          archive=$(find runtime/dist -maxdepth 1 -name 'cloudtak-plugin-*.tar.gz' -print)
+          test -n "$archive"
+          cp "$archive" "runtime/dist/chatter-mobile-$(node -p "require('./runtime/package.json').version").tar.gz"
+          node runtime/verify-bundle.mjs
 
   guided-update-docker:
     name: Guided gateway update and rollback with Docker

@@ -33,10 +33,17 @@ the beta is safe for production. Findings were reviewed against the local
 - A configurable global cap now limits concurrent gateway WebSocket connections,
   including connections waiting to authenticate. This does not enforce per-IP
   limits or replace rate limiting and load testing.
+- The gateway's Node/Alpine base is pinned to a multi-platform image digest
+  verified for amd64 and arm64. Pinning prevents silent changes but also means
+  base-image security updates must be reviewed and applied deliberately.
 - The private history-backup artifact and identified old workflow runs were
   removed after the owner downloaded the backup; a follow-up check confirmed
   they were absent. Old commit objects may still be accessible by SHA and the
   owner accepts that residual exposure.
+- The runtime build dependency tree is locked and inventoried, including
+  optional platform packages. Three npm packages declare a license without
+  shipping a separate license file. CI packages pinned upstream decoder and
+  libopus source snapshots; the exact WASM compiler remains unverified.
 
 ## Open release gates
 
@@ -53,8 +60,8 @@ the beta is safe for production. Findings were reviewed against the local
    Check all release assets and avoid reintroducing old history from local clones.
 3. **High — distribution provenance.** The runtime vendor file is a prebuilt
    decoder. Confirm exact libopus, puff, compiler and build inputs, make the
-   corresponding source available, and inventory the actual release builder's
-   full resolved dependencies before claiming complete licensing coverage.
+   corresponding source available, and verify the actual release artifacts
+   and remaining notice provenance before claiming complete licensing coverage.
    Upstream `@tak-ps/vue-tabler` metadata says ISC while its repository license
    says MIT; confirm the exact package and obtain clarification as needed.
 4. **Medium — resource limits.** WebSocket upgrades occur before CloudTAK
@@ -67,11 +74,13 @@ the beta is safe for production. Findings were reviewed against the local
    This environment cannot run the target VM or actual mobile apps. Existing
    installations need a live test of the new gateway upgrade and recovery.
 6. **Medium — reproducibility and build coverage.** The release candidate uses
-   an experimental Node 24 offline builder. The official plugin builder and a
-   complete runtime npm lockfile remain unverified. GitHub CI passed lint,
+   an experimental Node 24 offline builder. The official plugin builder produced
+   a structurally valid archive with the lockfile, but its output has not been
+   tested on mobile. GitHub CI passed lint,
    type-check and build against CloudTAK 14.10's build-time plugin tree; this
-   does not establish runtime behavior in the mobile apps. The Docker base tag
-   is mutable; pin an image digest and inventory its dependencies before release.
+   does not establish runtime behavior in the mobile apps. The pinned Docker
+   base image and its operating-system dependencies still need vulnerability
+   and license review before release.
 7. **Medium — enrollment dependency.** Organization sign-in is hidden. The
    developer VM previously used a MeshRelay CSP patch for self-enrollment, so
    its success is not evidence that the same flow works on a stock server.
@@ -87,6 +96,13 @@ reachable objects for the identified values, including common archives. Pattern 
 incomplete: repository settings, cached or deleted refs, historical workflow
 artifacts and unrecognized secrets still require review before publication. Any
 confirmed exposed credential should be rotated, even if later removed from history.
+
+On 2026-12-29, npm's advisory audit of the locked gateway production dependency
+and the locked runtime build dependencies reported zero known advisories. That
+check changes over time and does not scan the Docker base image or prove the
+absence of vulnerabilities. A subsequent pattern scan of the candidate found
+no recognized private keys, GitHub tokens, AWS access keys, or the identified
+old hostname/email; one password-shaped match was a synthetic test fixture.
 
 ## Test scope
 

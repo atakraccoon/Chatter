@@ -33,6 +33,8 @@ The development packager writes the following to `runtime/dist/`:
 
 - `chatter-guided-VERSION.zip`
 - `chatter-mobile-VERSION.tar.gz`
+- `opus-decoder-0.7.12-upstream-source.tar.gz`
+- `libopus-ddbe483-upstream-source.tar.gz`
 - `SHA256SUMS`
 
 Verify checksums with `cd runtime/dist && sha256sum -c SHA256SUMS`. A checksum
@@ -48,7 +50,9 @@ Only after the gates above pass:
    commit before creating the tag. A tag should not be moved after publication.
 3. Give the release a clear beta title and summarize features, supported
    CloudTAK and MeshRelay versions, mobile test results and known limitations.
-4. Attach the guided ZIP, the matching plugin `.tar.gz`, and `SHA256SUMS`.
+4. Attach the guided ZIP, the matching plugin `.tar.gz`, both upstream codec
+   source archives, and `SHA256SUMS`. Explain that the codec sources are also
+   inside the guided ZIP, including for people downloading only the plugin.
    GitHub also offers source archives for the tag; verify all required
    corresponding source is actually available.
 5. Select **Set as a pre-release**. Save the draft and review every link and
