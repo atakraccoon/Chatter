@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-VERSION = '0.3.0-dev.6'
+VERSION = '0.3.0-dev.7'
 PROJECT = 'chatter-runtime-gateway'
 INSTALL_ROOT = Path('/var/lib/cloudtak-chatter-runtime')
 PACKAGE_ROOT = Path(__file__).resolve().parent

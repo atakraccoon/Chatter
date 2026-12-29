@@ -4,7 +4,7 @@ This is a development review, not an independent audit or a declaration that
 the beta is safe for production. Findings were reviewed against the local
 0.3.0-dev.5 source snapshot and the private repository's accessible history.
 
-## Addressed in the dev.6 candidate
+## Addressed in the dev.7 candidate
 
 - The guided package previously hard-coded the dev.2 archive and checksum.
   The package builder now requires matching installer and runtime versions and
@@ -45,7 +45,7 @@ the beta is safe for production. Findings were reviewed against the local
    authentication. The code has payload limits and an initial-message timeout,
    but no global connection cap. Test concurrent use and set appropriate
    proxy/server limits before exposing a public beta.
-5. **Medium — installation and device compatibility.** The dev.6 gateway,
+5. **Medium — installation and device compatibility.** The dev.7 gateway,
    fresh installer, actual two-way audio and SSO-disabled UI still need testing
    with unmodified MeshRelay, CloudTAK 14.10, and stock iOS/Android clients.
    This environment cannot run the target VM or actual mobile apps. Existing

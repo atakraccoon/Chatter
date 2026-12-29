@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: 0.3.0-dev.6
+## Unreleased: 0.3.0-dev.7
 
 - Prepare a runtime plugin candidate for CloudTAK 14.10.0 and its stock mobile apps.
 - Hide organization sign-in and its administrator controls in the runtime UI;
