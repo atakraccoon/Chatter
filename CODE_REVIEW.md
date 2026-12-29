@@ -45,7 +45,8 @@ the beta is safe for production. Findings were reviewed against the local
 - The runtime build dependency tree is locked and inventoried, including
   optional platform packages. Three npm packages declare a license without
   shipping a separate license file. CI packages pinned upstream decoder and
-  libopus source snapshots; the exact WASM compiler remains unverified.
+  libopus source snapshots. The pinned upstream README lists Emscripten 4.0.7,
+  but the compiler used for the bundled WASM remains unverified.
 
 ## Open release gates
 

@@ -25,8 +25,9 @@ CI checks out the pinned upstream decoder and libopus commits, verifies the
 vendored decoder against the former, and archives their source alongside the
 candidate. Local development packages without those archives print a warning;
 set `CHATTER_REQUIRE_DECODER_SOURCE=1` when packaging a release candidate to
-make their absence an error. The precise upstream compiler and reproducible
-WASM build are still unverified.
+make their absence an error. The pinned upstream README lists Emscripten 4.0.7,
+but the compiler used for the prebuilt WASM and its reproducibility are still
+unverified.
 
 In a successful GitHub Actions run, the `chatter-runtime-candidate` artifact
 contains the matching guided ZIP, plugin archive and checksums for private

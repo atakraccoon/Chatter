@@ -41,9 +41,10 @@ Upstream source: <https://github.com/eshaz/wasm-audio-decoders/tree/5db1ecd6c372
 CI builds separate archives of the pinned upstream decoder source and its
 libopus submodule and includes both in the guided ZIP. The packaging script
 checks the upstream commits, submodule pointer and vendored decoder bytes.
-These snapshots improve source availability; they do not establish which exact
-Emscripten compiler and toolchain produced the prebuilt WebAssembly. Verify
-the build inputs and reproducibility before a public release.
+These snapshots improve source availability. The [pinned upstream README](https://github.com/eshaz/wasm-audio-decoders/blob/5db1ecd6c3725e568f5b669355f766fe82410c2d/README.md)
+lists Emscripten 4.0.7 as a development prerequisite, but that alone does not
+prove which toolchain produced the prebuilt WebAssembly. Verify the build
+inputs and reproducibility before a public release.
 
 ## Host software and build tools
 
