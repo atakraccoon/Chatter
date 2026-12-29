@@ -98,8 +98,23 @@ jobs:
           tar -C Chatter --exclude=.git --exclude=node_modules -cf - . \
             | tar -C CloudTAK/app/plugins/Chatter -xf -
 
-      - name: Lint and type-check CloudTAK with Chatter
+      - name: Lint CloudTAK with the build-time plugin
         run: |
-          npm run lint --prefix CloudTAK/app
-          npm run check --prefix CloudTAK/app
-          npm run build --prefix CloudTAK/app
+          set -o pipefail
+          npm run lint --prefix CloudTAK/app 2>&1 | tee "$RUNNER_TEMP/cloudtak-lint.log"
+
+      - name: Summarize lint errors
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/cloudtak-lint.log" ]; then
+            echo '### CloudTAK lint diagnostics' >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 100 "$RUNNER_TEMP/cloudtak-lint.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Type-check CloudTAK with the build-time plugin
+        run: npm run check --prefix CloudTAK/app
+
+      - name: Build CloudTAK with the build-time plugin
+        run: npm run build --prefix CloudTAK/app

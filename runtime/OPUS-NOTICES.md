@@ -98,5 +98,6 @@ freely, subject to the following restrictions:
 
 Mark Adler    madler@alumni.caltech.edu
 
-The copy embedded in the upstream decoder may be modified; see the pinned
-upstream sources linked above for its changes and precise build inputs.
+The upstream project identifies its copy as altered. Its corresponding source
+is in runtime/vendor-src/puff; verify the exact binary build inputs before
+release.

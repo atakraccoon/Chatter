@@ -1,6 +1,7 @@
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire, stripTypeScriptTypes } from 'node:module';
+import process from 'node:process';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -70,7 +71,7 @@ function bundle(path) {
 }
 
 const entry = bundle(join(root, 'runtime/index.ts'));
-const opus = readFileSync(join(root, 'runtime/vendor/opus-decoder-0.7.12.min.js'), 'utf8').split('\n//# sourceMappingURL=')[0];
+const opus = readFileSync(join(root, 'runtime/vendor/opus-decoder-0.7.12.min.js.txt'), 'utf8').split('\n//# sourceMappingURL=')[0];
 const notices = readFileSync(join(root, 'runtime/OPUS-NOTICES.md'), 'utf8');
 const license = readFileSync(join(root, 'LICENSE'), 'utf8');
 const compiled = `/*
@@ -100,6 +101,9 @@ const manifest = {
     name: config.match(/name: '([^']+)'/)[1],
     version: pkg.version,
     description: pkg.description,
+    author: pkg.author,
+    license: pkg.license,
+    homepage: pkg.homepage,
     cloudtak: config.match(/cloudtak: '([^']+)'/)[1],
     sha256: createHash('sha256').update(compiled).digest('hex')
 };

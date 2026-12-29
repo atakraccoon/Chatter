@@ -57,9 +57,9 @@ the beta is safe for production. Findings were reviewed against the local
 
 ## Secret scan scope
 
-A targeted pattern scan of the candidate plaintext files and 35 accessible
-commit diffs found no recognized private-key blocks, GitHub tokens, AWS access
-keys or long literal credentials. Fixture test tokens were identified as test
+A targeted pattern scan of candidate plaintext files and 49 unique commit diffs
+across the four pre-existing branches found no recognized private-key blocks,
+GitHub tokens, AWS access keys or long literal credentials. Fixture test tokens were identified as test
 data. Historical hostnames and commit-author email require the privacy decision
 above. Pattern scans are incomplete: binary artifacts, repository settings,
 other refs, deleted branches, releases, caches and unrecognized secrets still
@@ -68,7 +68,12 @@ rotated, even if later removed from history.
 
 ## Test scope
 
-See the PR or release notes for the exact test run. Unit tests use simulated
+See the PR or release notes for the exact test run. The first GitHub CloudTAK
+14.10 compatibility job failed because the host linter scanned the vendored
+decoder and Node files did not declare `process`. The candidate now keeps the
+vendored bytes in a text-named file and explicitly imports `process` in the
+affected Node files; the updated GitHub checks must verify the result.
+Unit tests use simulated
 services and a local WebSocket fixture; they do not establish production audio,
 load behavior, iOS/Android permissions, or the correctness of every security
 boundary. Independent review and a fresh installation remain necessary.

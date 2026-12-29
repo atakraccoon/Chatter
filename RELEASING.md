@@ -1,0 +1,60 @@
+# Preparing a GitHub beta release
+
+This repository is still being prepared. Keep the repository and release private
+until the outstanding gates in [CODE_REVIEW.md](CODE_REVIEW.md) and the public
+beta checklist have been completed. In particular, inspect all refs and Git
+history before changing visibility; the current history contains deployment
+metadata and a personal author email. Rewriting history can affect collaborators
+and requires an explicit plan.
+
+## Build and verify the exact candidate
+
+1. Start from the reviewed commit, with a clean checkout. Use a fresh, isolated
+   build directory and the documented Node.js version.
+2. Complete the decoder's corresponding-source and third-party license review
+   for the exact artifacts. The bundled decoder contains upstream prebuilt
+   WebAssembly; the pinned source references do not prove reproducibility.
+3. Run the commands in [DEVELOPMENT.md](DEVELOPMENT.md). Test the official
+   plugin builder as well as the development offline builder before choosing
+   which to publish. Do not substitute a different builder without retesting
+   its output and legal notices.
+4. On clean infrastructure, install the guided package and test web and the
+   intended stock mobile devices against unmodified MeshRelay. Record exact
+   versions and results. Test update and rollback separately.
+5. Scan the exact source tree, build output, generated archives, Git tags and
+   all accessible history for secrets and private data. Never put production
+   tokens or guest invitation links in release notes.
+6. Run all CI checks and obtain an independent security review. Verify that the
+   generated ZIP contains the same runtime version as the separate plugin archive.
+
+The development packager writes the following to `runtime/dist/`:
+
+- `chatter-guided-VERSION.zip`
+- `chatter-mobile-VERSION.tar.gz`
+- `SHA256SUMS`
+
+Verify checksums with `cd runtime/dist && sha256sum -c SHA256SUMS`. A checksum
+only confirms consistency with the published checksum file; it is not an
+independent signature or guarantee that a package is safe.
+
+## Create a draft in GitHub
+
+Only after the gates above pass:
+
+1. On the repository's GitHub page, select **Releases → Draft a new release**.
+2. Choose or create the version tag for the exact reviewed commit. Confirm the
+   commit before creating the tag. A tag should not be moved after publication.
+3. Give the release a clear beta title and summarize features, supported
+   CloudTAK and MeshRelay versions, mobile test results and known limitations.
+4. Attach the guided ZIP, the matching plugin `.tar.gz`, and `SHA256SUMS`.
+   GitHub also offers source archives for the tag; verify all required
+   corresponding source is actually available.
+5. Select **Set as a pre-release**. Save the draft and review every link and
+   attachment. Publishing the draft and making a private repository public are
+   separate actions that the repository owner controls.
+
+The official CloudTAK sample documents the runtime `.tar.gz` upload format, and
+other plugin releases use versioned `.tar.gz` assets. Chatter also needs the
+gateway, so the guided ZIP is the first-time installation download; the
+standalone plugin is for an already compatible gateway. A GitHub release does
+not itself make a TAK Portal Marketplace listing.

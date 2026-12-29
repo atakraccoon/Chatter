@@ -15,6 +15,8 @@ const manifest = JSON.parse(execFileSync('tar', ['-xOzf', archive, 'manifest.jso
 const script = execFileSync('tar', ['-xOzf', archive, 'index.js']);
 assert.equal(manifest.name, 'Chatter Mobile Beta');
 assert.equal(manifest.version, pkg.version);
+assert.equal(manifest.license, 'AGPL-3.0-only');
+assert.equal(manifest.author, pkg.author);
 assert.equal(manifest.cloudtak, '>=14.10.0');
 assert.equal(manifest.sha256, createHash('sha256').update(script).digest('hex'));
 console.log(`Validated ${archive}`);

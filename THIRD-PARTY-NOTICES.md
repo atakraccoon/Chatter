@@ -11,13 +11,20 @@ license. Preserve the notices below when distributing the relevant artifacts.
 | Opus decoder and `@wasm-audio-decoders/common` | `opus-decoder` 0.7.12, common 9.0.7; the offline build includes the upstream prebuilt decoder | MIT; [runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md) |
 | `simple-yenc` | 1.0.4 in upstream decoder lockfile; decoder dependency | MIT; [licenses/simple-yenc-MIT.txt](licenses/simple-yenc-MIT.txt) |
 | libopus | Embedded in the upstream decoder | BSD-3-Clause; full notice in [runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md) |
-| `puff` | WASM decompression code identified by the upstream project; precise embedded revision and changes remain to be verified | zlib-style terms; [licenses/puff-upstream.h](licenses/puff-upstream.h) and [runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md) |
+| `puff` | WASM decompression code; pinned upstream altered source is included; correspondence with the embedded binary still needs verification | zlib-style terms; [licenses/puff-upstream.h](licenses/puff-upstream.h) and [runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md) |
 | `@eshaz/web-worker` | 1.2.2 dependency in the upstream decoder lockfile; the offline builder supplies the browser's `Worker` instead of copying the Node worker implementation | Apache-2.0; [licenses/web-worker-Apache-2.0.txt](licenses/web-worker-Apache-2.0.txt) |
 | `ws` | 8.23.1; gateway Docker build installs the locked package | MIT; [licenses/ws-MIT.txt](licenses/ws-MIT.txt) |
 | CloudTAK Plugin Sample | Sample / plugin API reference | MIT; [licenses/cloudtak-sample-MIT.txt](licenses/cloudtak-sample-MIT.txt) |
 
 The pinned upstream decoder dependency lockfile is preserved as
 [licenses/opus-decoder-upstream-package-lock.json](licenses/opus-decoder-upstream-package-lock.json).
+The altered puff source, header, README and build script from that commit are
+in [runtime/vendor-src/puff](runtime/vendor-src/puff/). Upstream identifies the
+copy as altered. The vendored decoder and puff build script have `.txt` added
+to their original filenames so CloudTAK's linter does not parse them as project
+source; their contents are unchanged. Restore the build script's original
+filename when reproducing its upstream build. At the same commit, its libopus submodule points to
+[`ddbe48383984d56acd9e1ab6a090c54ca6b735a6`](https://github.com/xiph/opus/tree/ddbe48383984d56acd9e1ab6a090c54ca6b735a6).
 The vendor file matches the upstream 0.7.12 prebuilt decoder at commit
 `5db1ecd6c3725e568f5b669355f766fe82410c2d` apart from an added final newline.
 Its Git blob SHA-1 before that newline is `7d77dcf21aa8378cbaf06c9faa27b8775e0dd836`.

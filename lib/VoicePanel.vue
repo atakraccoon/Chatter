@@ -568,7 +568,6 @@ onMounted(() => {
                         </p>
                     </div>
                 </details>
-
             </template>
 
             <details class='card chatter-details-card'>
