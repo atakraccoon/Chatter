@@ -25,6 +25,7 @@ listed in [CODE_REVIEW.md](CODE_REVIEW.md).
 | Diagnose an installation, sign-in, or audio problem | [Troubleshooting](TROUBLESHOOTING.md) |
 | Set up the InfraTAK Caddy route manually | [Caddy route guide](INFRATAK-CADDY.md) |
 | Build, test, or prepare a release | [Development](DEVELOPMENT.md) · [Release checklist](RELEASING.md) |
+| Contribute or understand voice sessions | [Contributing](CONTRIBUTING.md) · [Session contract](server/SESSION-CONTRACT.md) |
 
 ## What you need
 

@@ -52,7 +52,8 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
     (stage / 'package-checksums.json').write_text(json.dumps(hashes, indent=2) + '\n')
     for name in ('LICENSE', 'COPYRIGHT', 'README.md', 'INSTALL.md', 'docs/Chatter-Quick-Start.pdf', 'ADMIN-GUIDE.md',
                  'USER-GUIDE.md', 'TROUBLESHOOTING.md', 'INFRATAK-CADDY.md', 'SECURITY.md',
-                 'CHANGELOG.md', 'CODE_REVIEW.md', 'DEVELOPMENT.md', 'RELEASING.md',
+                 'CHANGELOG.md', 'CODE_REVIEW.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md', 'RELEASING.md',
+                 'server/SESSION-CONTRACT.md',
                  'THIRD-PARTY-NOTICES.md', 'runtime/OPUS-NOTICES.md', 'runtime/package-lock.json'):
         dest = stage / name
         dest.parent.mkdir(parents=True, exist_ok=True)
