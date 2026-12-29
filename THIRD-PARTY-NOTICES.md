@@ -89,7 +89,7 @@ MIT terms and author attribution are reproduced in the Opus notices. Do not
 mistake package metadata or a standard license template for a license file
 actually supplied in those npm tarballs. Their notice provenance remains open
 for review. The official builder successfully produced a structurally valid
-archive with this lockfile, but the published development candidate continues
+archive with this lockfile, but the current development candidate continues
 to use the tested offline builder.
 
 This inventory covers the runtime npm lock, not every dependency of the host

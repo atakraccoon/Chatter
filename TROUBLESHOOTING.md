@@ -119,7 +119,7 @@ general troubleshooting step.
    administrator to check the saved account and guest options and, for guests,
    the event and its expiration. Guests still need a CloudTAK login.
 4. **Administrator settings** appears only to a CloudTAK system administrator.
-   Organization/Authentik sign-in is intentionally hidden in dev.8.
+   Organization/Authentik sign-in is intentionally hidden in dev.8 and dev.9.
 
 ## Sign-in fails or no voice channels appear
 

@@ -79,7 +79,7 @@ expiry, permitted channels, and guest permissions.
 
 ### Organization sign-in
 
-The dev.8 runtime UI does not offer Authentik or other organization sign-in to
+The dev.8 and dev.9 runtime UI does not offer Authentik or other organization sign-in to
 administrators or users. Existing gateway code and saved settings are retained;
 hiding the controls is not a backend authorization boundary. Continue to apply
 your CloudTAK and MeshRelay access controls.
