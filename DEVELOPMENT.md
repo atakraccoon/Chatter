@@ -25,12 +25,13 @@ CI checks out the pinned upstream decoder and libopus commits, verifies the
 vendored decoder against the former, and archives their source alongside the
 candidate. Local development packages without those archives print a warning;
 set `CHATTER_REQUIRE_DECODER_SOURCE=1` when packaging a release candidate to
-make their absence an error. The precise upstream compiler and reproducible
-WASM build are still unverified.
+make their absence an error. Both bundled WebAssembly modules were rebuilt
+byte for byte from pinned upstream source; see
+[codec provenance](docs/CODEC-PROVENANCE.md) for the tools and commands.
 
 In a successful GitHub Actions run, the `chatter-runtime-candidate` artifact
-contains the matching guided ZIP, plugin archive and checksums for private
-testing. CI artifacts expire and are not GitHub Release assets; verify the
+contains the matching guided ZIP, plugin archive and checksums for testing.
+CI artifacts expire and are not GitHub Release assets; verify the
 commit and remaining release gates before distributing them.
 
 ## Automated checks
@@ -50,7 +51,14 @@ Python installer tests require PyYAML. These tests include mocks and do not
 replace a live InfraTAK, CloudTAK, MeshRelay and mobile-device test.
 CI also runs `tests/test_docker_update.py` with
 `CHATTER_RUN_DOCKER_INTEGRATION=1` on an isolated Docker project. This exercises
-volume copying, gateway startup and rollback without a live CloudTAK server.
+an update from the exact dev.8 gateway source, volume copying, an administrator
+settings save against a synthetic CloudTAK profile, and rollback. It does not
+replace a test with a live CloudTAK server or mobile devices.
+
+The printable quick start is generated from the repository root with
+`python3 scripts/build-quickstart-pdf.py`. Its build-tool versions and notices
+are recorded in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Regenerate
+it after version or content changes and visually review all pages.
 
 When the runtime lock changes, regenerate its review inventory from the
 repository root with `npm ci --prefix runtime --ignore-scripts`, followed by
@@ -60,7 +68,7 @@ the exact locked optional npm packages without lifecycle scripts. Review the
 result and unresolved entries before committing it; the inventory is not legal
 certification and does not inventory CloudTAK or the container base image.
 
-## Before public release
+## Before a stable release
 
 - Test a newcomer installation on a clean host and verify the matching plugin,
   gateway, Caddy consent, persistence, recovery and upgrade/rollback.
@@ -70,9 +78,9 @@ certification and does not inventory CloudTAK or the container base image.
 - Review the release assets for credentials and private metadata. Identified
   history was rewritten and the private backup artifact was removed; older
   commit objects may still be accessible by SHA, which the owner accepts.
-- Confirm the provenance, full source and notices of the exact bundled Opus
-  decoder and all dependencies of the actual release build. The vendored JS is
-  prebuilt; the precise upstream codec build inputs still need verification.
+- Recheck the provenance, source and notices of every dependency whenever the
+  decoder, build method, or release artifacts change. The current bundled
+  Opus and puff WebAssembly modules have byte-for-byte matching source builds.
 - Confirm CloudTAK token-expiry/revocation behavior in a live deployment. The
   gateway checks the same token every minute, closing on an explicit 401/403 or
   identity change. During API outages it retries; stateless tokens may remain

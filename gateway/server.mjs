@@ -35,6 +35,8 @@ const enrollmentStateLifetime = 10 * 60;
 const deviceCookieMaxAge = 60 * 60 * 24 * 30;
 const nativeLoginWindowMs = 10 * 60 * 1000;
 const nativeLoginFailureLimit = 8;
+const maxConcurrentHttpSignIns = 32;
+const maxPendingNativeSessions = 256;
 const maxWebSocketConnections = Number(process.env.CHATTER_MAX_WEBSOCKETS || 256);
 const pendingNativeSessions = new Map();
 const nativeLoginFailures = new Map();
@@ -43,6 +45,7 @@ let runtimeConfig;
 let deviceCookieKey;
 let deviceCookieEncryptionKey;
 let deviceCookieBindingKey;
+let activeHttpSignIns = 0;
 const gatewayFileUrl = new URL('.', import.meta.url);
 const enrollCompleteScript = readFileSync(new URL('enroll-complete.js', gatewayFileUrl), 'utf8');
 const audioWorkletScript = readFileSync(new URL('ptt-audio-worklet.js', gatewayFileUrl), 'utf8');
@@ -282,6 +285,20 @@ function sendJson(response, status, value, extraHeaders = {}) {
     response.end(JSON.stringify(value));
 }
 
+function reserveHttpSignIn(response) {
+    if (activeHttpSignIns >= maxConcurrentHttpSignIns) {
+        sendJson(response, 429, { message: 'Chatter is handling too many sign-ins. Try again shortly.' }, { 'retry-after': '5' });
+        return undefined;
+    }
+    activeHttpSignIns += 1;
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        activeHttpSignIns -= 1;
+    };
+}
+
 function cookieValue(header, name) {
     for (const part of (header || '').split(';')) {
         const separator = part.indexOf('=');
@@ -328,7 +345,7 @@ function decryptDevice(encoded, cloudTakUsername, mobile) {
         if (bytes.length < 30) return undefined;
         const iv = bytes.subarray(0, 12);
         const tag = bytes.subarray(12, 28);
-        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, iv);
+        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, iv, { authTagLength: 16 });
         decipher.setAAD(Buffer.from(cookieName, 'utf8'));
         decipher.setAuthTag(tag);
         const plaintext = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
@@ -425,7 +442,7 @@ function decryptEnrollmentState(cookieHeader, attemptId) {
     try {
         const bytes = Buffer.from(encoded, 'base64url');
         if (bytes.length < 30) return undefined;
-        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, bytes.subarray(0, 12));
+        const decipher = createDecipheriv('aes-256-gcm', deviceCookieEncryptionKey, bytes.subarray(0, 12), { authTagLength: 16 });
         decipher.setAAD(Buffer.from(cookieName, 'utf8'));
         decipher.setAuthTag(bytes.subarray(12, 28));
         const plaintext = Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]);
@@ -666,10 +683,18 @@ function parseAdminConfig(body) {
         throw new Error('The callsign prompt must be 48 characters or fewer and contain no line breaks or control characters.');
     }
     if (!host && meshRelayEnrollUrl) host = normalizedMeshRelayHost(new URL(meshRelayEnrollUrl).hostname);
-    if ((methods.native || methods.oidc) && (!host || !rawFingerprint)) {
+    // Existing installations can contain an enabled flag with no enrollment
+    // URL. The runtime UI hides this setting, so preserve the inert value while
+    // allowing unrelated settings to be saved. Do not allow a disabled or
+    // previously configured method to be newly changed into that state.
+    const preservingIncompleteOidc = methods.oidc && !meshRelayEnrollUrl
+        && runtimeConfig.methods.oidc === true && !runtimeConfig.meshRelayEnrollUrl;
+    if (methods.oidc && !meshRelayEnrollUrl && !preservingIncompleteOidc) {
+        throw new Error('Add the MeshRelay /enroll URL before enabling organization sign-in.');
+    }
+    if ((methods.native || (methods.oidc && meshRelayEnrollUrl)) && (!host || !rawFingerprint)) {
         throw new Error('Add the MeshRelay UDP host and its pinned fingerprint before enabling account sign-in.');
     }
-    if (methods.oidc && !meshRelayEnrollUrl) throw new Error('Add the MeshRelay /enroll URL before enabling organization sign-in.');
     return {
         meshRelayHost: host,
         meshRelayPort,
@@ -885,6 +910,8 @@ const http = createServer((request, response) => {
     if (request.method === 'POST' && route === '/chatter/device/claim') {
         void (async () => {
             if (!requireSameOriginJson(request, response, 'Start the MeshRelay organization sign-in from Chatter.', mobile)) return;
+            const releaseSignIn = reserveHttpSignIn(response);
+            if (!releaseSignIn) return;
             let authenticatedSession;
             try {
                 const cloudTakUsername = await cloudTakUsernameFromRequest(request);
@@ -946,6 +973,8 @@ const http = createServer((request, response) => {
                         message: error instanceof Error ? error.message : 'MeshRelay enrollment could not be completed.'
                     });
                 }
+            } finally {
+                releaseSignIn();
             }
         })();
         return;
@@ -953,6 +982,8 @@ const http = createServer((request, response) => {
     if (request.method === 'POST' && route === '/chatter/device/enroll-code') {
         void (async () => {
             if (!requireSameOriginJson(request, response, 'Enter your MeshRelay enrollment code in Chatter.', mobile)) return;
+            const releaseSignIn = reserveHttpSignIn(response);
+            if (!releaseSignIn) return;
             let authenticatedSession;
             let cloudTakUsername;
             try {
@@ -1002,6 +1033,8 @@ const http = createServer((request, response) => {
                 if (cloudTakUsername && !(error instanceof CloudTakSessionError)) recordNativeLoginFailure(cloudTakUsername);
                 if (error instanceof CloudTakSessionError) sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
                 else sendJson(response, 401, { message: error instanceof Error ? error.message : 'MeshRelay enrollment failed.' });
+            } finally {
+                releaseSignIn();
             }
         })();
         return;
@@ -1009,6 +1042,8 @@ const http = createServer((request, response) => {
     if (request.method === 'POST' && route === '/chatter/device/login') {
         void (async () => {
             if (!requireSameOriginJson(request, response, 'Sign in from the Chatter panel.', mobile)) return;
+            const releaseSignIn = reserveHttpSignIn(response);
+            if (!releaseSignIn) return;
             let authenticatedSession;
             let cloudTakUsername;
             try {
@@ -1050,6 +1085,12 @@ const http = createServer((request, response) => {
                     sendSavedDevice(response, device, mobile);
                     return;
                 }
+                if (pendingNativeSessions.size >= maxPendingNativeSessions) {
+                    await authenticatedSession.close();
+                    authenticatedSession = undefined;
+                    sendJson(response, 503, { message: 'Chatter has too many pending sign-ins. Try again shortly.' }, { 'retry-after': '5' });
+                    return;
+                }
                 const sessionId = randomUUID();
                 pendingNativeSessions.set(sessionId, {
                     cloudTakUsername,
@@ -1080,6 +1121,8 @@ const http = createServer((request, response) => {
                 if (cloudTakUsername && !(error instanceof CloudTakSessionError)) recordNativeLoginFailure(cloudTakUsername);
                 if (error instanceof CloudTakSessionError) sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
                 else sendJson(response, 401, { message: error instanceof Error ? error.message : 'MeshRelay sign-in failed.' });
+            } finally {
+                releaseSignIn();
             }
         })();
         return;
@@ -1782,7 +1825,8 @@ webSockets.on('connection', (webSocket, request) => {
             };
             webSocket.send(JSON.stringify({
                 type: 'authenticated',
-                message: result.message,
+                // The upstream success message may contain a device credential.
+                message: 'MeshRelay account verified.',
                 voiceAvailable: true,
                 callsign: sessionCallsign,
                 agency,

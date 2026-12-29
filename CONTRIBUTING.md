@@ -1,42 +1,33 @@
 # Contributing to Chatter
 
-Chatter is in public-beta preparation. Changes should keep the CloudTAK plugin,
-gateway, and TAK Portal package compatible with the same Chatter revision.
+Chatter is an experimental runtime plugin and gateway. Start with the
+[development guide](DEVELOPMENT.md) for build commands, tests, and outstanding
+release checks. The [session contract](server/SESSION-CONTRACT.md) describes
+the current sign-in and voice boundaries.
 
-## Before opening a pull request
+## Making a change
 
-1. Open an issue for a larger feature or behavior change so the scope can be discussed.
-2. Create a branch from `main` and make a focused change.
-3. Run the checks below and include the results in your pull request.
-4. Remove personal hostnames and redact credentials from screenshots, logs, and examples.
+1. Discuss larger features or behavior changes in an issue first.
+2. Create a focused branch and explain the problem and proposed behavior in
+   the pull request. Include the checks and devices you tested.
+3. Preserve the runtime installation: it should not require rebuilding
+   CloudTAK or modifying MeshRelayServer. TAK Portal marketplace support is a
+   future goal, not the current installation method.
+4. Keep organization sign-in hidden in the UI during this beta; preserve the
+   backend and existing saved settings unless a change is explicitly agreed.
+5. Describe changes to gateway configuration, its data volume, and upgrade or
+   rollback behavior. Follow the testing and release gates in
+   [DEVELOPMENT.md](DEVELOPMENT.md) and [RELEASING.md](RELEASING.md).
 
-Do not commit `.env` files, API tokens, passwords, guest-event invite URLs,
-cookies, MeshRelay fingerprints, server private keys, or real user data. The
-repository ignores common local secret files, but contributors still need to
-check staged changes before committing.
+## Security and licensing
 
-## Local checks
+Never commit credentials, private keys, `.env` files, cookies, CloudTAK tokens,
+guest invite URLs, real user data, or personal server addresses. Review staged
+changes, logs, and screenshots before sharing them. Use
+[SECURITY.md](SECURITY.md) for sensitive security reports.
 
-From the repository root:
-
-```sh
-npm run test:gateway-origin
-npm run test:marketplace
-node --check gateway/server.mjs
-bash -n scripts/install-cloudtak-gateway.sh
-```
-
-For the CloudTAK compatibility check, use CloudTAK `v14.10.0`, place this
-repository under `app/plugins/Chatter`, and run `npm run lint`, `npm run check`,
-and `npm run build` from `CloudTAK/app`.
-
-## Review and release flow
-
-- Pull requests target `main`; do not push feature work directly to `main`.
-- Keep pull requests small enough to review and describe any gateway settings or
-  data-volume migration effects.
-- Releases should use an annotated version tag and a GitHub Release with the
-  matching install ref. A beta release should use a clear prerelease label.
-- Do not add a repository-wide `LICENSE` until the maintainer chooses the
-  project license. Third-party licenses are listed in
-  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+Contributions to Chatter's original code are under
+[AGPL-3.0-only](LICENSE). Preserve applicable third-party license texts and
+notices, and identify new or changed dependencies in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). A package metadata license
+field alone does not settle every notice or source-distribution question.

@@ -50,9 +50,10 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
         marker, f'RUNTIME_HASH = {installer.RUNTIME_HASH!r}', 1
     ))
     (stage / 'package-checksums.json').write_text(json.dumps(hashes, indent=2) + '\n')
-    for name in ('LICENSE', 'COPYRIGHT', 'README.md', 'INSTALL.md', 'ADMIN-GUIDE.md',
+    for name in ('LICENSE', 'COPYRIGHT', 'README.md', 'INSTALL.md', 'docs/Chatter-Quick-Start.pdf', 'docs/CODEC-PROVENANCE.md', 'ADMIN-GUIDE.md',
                  'USER-GUIDE.md', 'TROUBLESHOOTING.md', 'INFRATAK-CADDY.md', 'SECURITY.md',
-                 'CHANGELOG.md', 'CODE_REVIEW.md', 'DEVELOPMENT.md', 'RELEASING.md',
+                 'CHANGELOG.md', 'CODE_REVIEW.md', 'CONTRIBUTING.md', 'DEVELOPMENT.md', 'RELEASING.md',
+                 'server/SESSION-CONTRACT.md',
                  'THIRD-PARTY-NOTICES.md', 'runtime/OPUS-NOTICES.md', 'runtime/package-lock.json'):
         dest = stage / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -70,11 +71,12 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
     for name in ('lib', 'runtime'):
         shutil.copytree(root / name, stage / 'source' / name,
                         ignore=shutil.ignore_patterns('dist', 'node_modules', '__pycache__'))
-    for name in ('scripts/build-runtime-offline.mjs', 'package.json', 'LICENSE', 'COPYRIGHT', 'THIRD-PARTY-NOTICES.md'):
+    for name in ('scripts/build-runtime-offline.mjs', 'scripts/build-quickstart-pdf.py', 'scripts/verify-codec-wasm.mjs',
+                 'package.json', 'LICENSE', 'COPYRIGHT', 'THIRD-PARTY-NOTICES.md'):
         dest = stage / 'source' / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, dest)
-    (stage / 'README.txt').write_text(f'''CHATTER GUIDED RUNTIME INSTALLER - DEVELOPMENT BUILD {installer.VERSION}
+    (stage / 'README.txt').write_text(f'''CHATTER GUIDED RUNTIME INSTALLER - BETA {installer.VERSION}
 
 Run on a working Ubuntu InfraTAK host with Docker Compose, CloudTAK, and MeshRelay:
     sudo python3 install.py
@@ -90,13 +92,14 @@ The matching {installer.RUNTIME_TAR} is included in this folder; upload
 it via CloudTAK Admin > Plugins, then enable it in the stock mobile app. Configure
 MeshRelay in Chatter as a CloudTAK system administrator. Do not extract the tar.gz.
 
-This is an unverified development candidate, not a TAK Portal marketplace install.
+This is a beta, not a TAK Portal marketplace install. Fresh installation,
+updates, and two-way mobile audio are still being tested on real deployments.
 Organization sign-in is unavailable in this beta. Screen-off and Bluetooth PTT
 are not promised. Keep the generated Docker volume and protect its contents.
 Consult the matching project documentation before installation.
 The source folder contains the runtime source and offline builder. When present,
-upstream-source contains pinned decoder and libopus source snapshots. The exact
-upstream WebAssembly compiler and reproducibility are still under review.
+upstream-source contains pinned decoder and libopus source snapshots. See
+docs/CODEC-PROVENANCE.md for the matching WebAssembly rebuilds.
 ''')
     installer.verify_package(stage)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -107,9 +110,11 @@ upstream WebAssembly compiler and reproducibility are still under review.
 print(output)
 print('SHA-256:', hashlib.sha256(output.read_bytes()).hexdigest())
 plugin_archive = root / 'runtime/dist' / installer.RUNTIME_TAR
+quickstart = root / 'runtime/dist/Chatter-Quick-Start.pdf'
+shutil.copyfile(root / 'docs/Chatter-Quick-Start.pdf', quickstart)
 checksums = root / 'runtime/dist' / 'SHA256SUMS'
 checksums.write_text(''.join(
     f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n'
-    for path in (output, plugin_archive, *[path for path in codec_sources if path.is_file()])
+    for path in (output, plugin_archive, quickstart, *[path for path in codec_sources if path.is_file()])
 ))
 print('Checksums:', checksums)

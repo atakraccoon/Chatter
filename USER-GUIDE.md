@@ -24,7 +24,7 @@ CloudTAK; it only avoids a separate MeshRelay account for that event.
 
 If you do not see an expected option, use **Reload connection options** or ask
 your CloudTAK administrator. Organization/Authentik sign-in is not offered in
-this development candidate.
+this beta.
 
 ## Talk and listen
 
