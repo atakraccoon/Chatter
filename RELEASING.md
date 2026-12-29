@@ -2,10 +2,10 @@
 
 This repository is still being prepared. Keep the repository and release private
 until the outstanding gates in [CODE_REVIEW.md](CODE_REVIEW.md) and the public
-beta checklist have been completed. In particular, inspect all refs and Git
-history before changing visibility; the current history contains deployment
-metadata and a personal author email. Rewriting history can affect collaborators
-and requires an explicit plan.
+beta checklist have been completed. The branch histories were rewritten to
+remove identified private details, but GitHub can retain older commits through
+pull-request refs, cached views, workflow runs, and the private backup artifact.
+Review those copies and GitHub account email settings before changing visibility.
 
 ## Build and verify the exact candidate
 

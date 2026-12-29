@@ -30,11 +30,13 @@ the beta is safe for production. Findings were reviewed against the local
    stateless token may continue to validate after UI logout until expiry. Test
    actual logout, API failures, role changes, token renewal and transmit-stop
    behavior against CloudTAK 14.10 before choosing a deployment policy.
-2. **High — repository history and privacy.** The private Git history contains
-   a deployment hostname in old commits and the latest commit records a personal
-   author email. Review history and decide whether to rewrite it before making
-   the repository public. Removing a value in a new commit does not remove it
-   from old commits. Rewriting history is disruptive and was not performed.
+2. **High — repository history and privacy.** The five branch histories were
+   rewritten to replace the identified deployment hostnames and personal commit
+   email. The three current pull-request test merges were regenerated and their
+   author and committer histories checked. Old commits remain accessible by SHA,
+   and the private backup artifact retains the original history. Address cached
+   copies and artifacts before making the repository public. Replace old clones
+   or carefully clean them without reintroducing the old history.
 3. **High — distribution provenance.** The runtime vendor file is a prebuilt
    decoder. Confirm exact libopus, puff, compiler and build inputs, make the
    corresponding source available, and inventory the actual release builder's
@@ -51,10 +53,11 @@ the beta is safe for production. Findings were reviewed against the local
    This environment cannot run the target VM or actual mobile apps. Existing
    installations need a separately verified gateway upgrade procedure.
 6. **Medium — reproducibility and build coverage.** The release candidate uses
-   an experimental Node 24 offline builder. The official plugin builder,
-   complete runtime npm lockfile and live CloudTAK lint/typecheck/build have not
-   been verified in this workspace. The Docker base tag is mutable; pin an
-   image digest for any published container and inventory its dependencies.
+   an experimental Node 24 offline builder. The official plugin builder and a
+   complete runtime npm lockfile remain unverified. GitHub CI passed lint,
+   type-check and build against CloudTAK 14.10's build-time plugin tree; this
+   does not establish runtime behavior in the mobile apps. The Docker base tag
+   is mutable; pin an image digest and inventory its dependencies before release.
 7. **Medium — enrollment dependency.** Organization sign-in is hidden. The
    developer VM previously used a MeshRelay CSP patch for self-enrollment, so
    its success is not evidence that the same flow works on a stock server.
@@ -63,12 +66,13 @@ the beta is safe for production. Findings were reviewed against the local
 
 A targeted pattern scan of candidate plaintext files and 49 unique commit diffs
 across the four pre-existing branches found no recognized private-key blocks,
-GitHub tokens, AWS access keys or long literal credentials. Fixture test tokens were identified as test
-data. Historical hostnames and commit-author email require the privacy decision
-above. Pattern scans are incomplete: binary artifacts, repository settings,
-other refs, deleted branches, releases, caches and unrecognized secrets still
-require review before publication. Any confirmed exposed credential should be
-rotated, even if later removed from history.
+GitHub tokens, AWS access keys or long literal credentials. Fixture test tokens
+were identified as test data. The hostname and commit-email findings prompted
+the history rewrite above, which compared historical file trees and scanned
+reachable objects for the identified values, including common archives. Pattern scans are
+incomplete: repository settings, cached or deleted refs, historical workflow
+artifacts and unrecognized secrets still require review before publication. Any
+confirmed exposed credential should be rotated, even if later removed from history.
 
 ## Test scope
 
@@ -77,8 +81,7 @@ See the PR or release notes for the exact test run. The first GitHub CloudTAK
 decoder and Node files did not declare `process`. The candidate now keeps the
 vendored bytes in a text-named file and explicitly imports `process` in the
 affected Node files; the subsequent GitHub run passed lint, type-check and build.
-Every further change still requires a fresh CI run.
-Unit tests use simulated
+Every further change still requires a fresh CI run. Unit tests use simulated
 services and a local WebSocket fixture; they do not establish production audio,
 load behavior, iOS/Android permissions, or the correctness of every security
 boundary. Independent review and a fresh installation remain necessary.
