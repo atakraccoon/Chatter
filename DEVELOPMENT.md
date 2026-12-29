@@ -25,13 +25,13 @@ CI checks out the pinned upstream decoder and libopus commits, verifies the
 vendored decoder against the former, and archives their source alongside the
 candidate. Local development packages without those archives print a warning;
 set `CHATTER_REQUIRE_DECODER_SOURCE=1` when packaging a release candidate to
-make their absence an error. The pinned upstream README lists Emscripten 4.0.7,
-but the compiler used for the prebuilt WASM and its reproducibility are still
-unverified.
+make their absence an error. Both bundled WebAssembly modules were rebuilt
+byte for byte from pinned upstream source; see
+[codec provenance](docs/CODEC-PROVENANCE.md) for the tools and commands.
 
 In a successful GitHub Actions run, the `chatter-runtime-candidate` artifact
-contains the matching guided ZIP, plugin archive and checksums for private
-testing. CI artifacts expire and are not GitHub Release assets; verify the
+contains the matching guided ZIP, plugin archive and checksums for testing.
+CI artifacts expire and are not GitHub Release assets; verify the
 commit and remaining release gates before distributing them.
 
 ## Automated checks
@@ -68,7 +68,7 @@ the exact locked optional npm packages without lifecycle scripts. Review the
 result and unresolved entries before committing it; the inventory is not legal
 certification and does not inventory CloudTAK or the container base image.
 
-## Before public release
+## Before a stable release
 
 - Test a newcomer installation on a clean host and verify the matching plugin,
   gateway, Caddy consent, persistence, recovery and upgrade/rollback.
@@ -78,9 +78,9 @@ certification and does not inventory CloudTAK or the container base image.
 - Review the release assets for credentials and private metadata. Identified
   history was rewritten and the private backup artifact was removed; older
   commit objects may still be accessible by SHA, which the owner accepts.
-- Confirm the provenance, full source and notices of the exact bundled Opus
-  decoder and all dependencies of the actual release build. The vendored JS is
-  prebuilt; the precise upstream codec build inputs still need verification.
+- Recheck the provenance, source and notices of every dependency whenever the
+  decoder, build method, or release artifacts change. The current bundled
+  Opus and puff WebAssembly modules have byte-for-byte matching source builds.
 - Confirm CloudTAK token-expiry/revocation behavior in a live deployment. The
   gateway checks the same token every minute, closing on an explicit 401/403 or
   identity change. During API outages it retries; stateless tokens may remain

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0-beta.1
+
+- Prepare the first public beta of the CloudTAK runtime plugin and guided
+  MeshRelay gateway installer, with administrator, user, installation, update,
+  and troubleshooting guides.
+- Prevent a MeshRelay success message from exposing a device credential to
+  the client. Regression coverage exercises a saved-device connection.
+- Bound concurrent HTTP sign-ins and pending account sessions to reduce resource
+  exhaustion; operators should still use suitable proxy protections.
+- Update the gateway's pinned BusyBox packages and remove npm and Yarn from the
+  running image after installation. Review scans covered x86-64 and ARM64.
+- Record source, license notices, SHA-256 hashes, and byte-for-byte rebuilds
+  for both WebAssembly modules in the bundled Opus decoder.
+
+Clean-server installation and update tests and real two-way iOS/Android audio
+tests are still underway. Organization sign-in is hidden, and screen-off audio
+and hardware Bluetooth PTT are not established features of the stock apps.
+
 ## Unreleased: 0.3.0-dev.9
 
 - Fix a fresh gateway rejecting administrator settings when a hidden

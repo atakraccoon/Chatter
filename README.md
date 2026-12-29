@@ -5,14 +5,14 @@ runtime plugin uploaded in CloudTAK and a small gateway installed beside your
 server. The same plugin is intended for CloudTAK web and the stock iOS and
 Android apps.
 
-**Status:** this is an experimental development candidate, not a verified
-public release. CloudTAK 14.10.0 is the development baseline. Fresh installs,
-updates, account and guest audio, and mobile behavior still need the testing
-listed in [CODE_REVIEW.md](CODE_REVIEW.md).
+**Status:** initial public beta. CloudTAK 14.10.0 is the development baseline.
+Fresh installs, updates, two-way audio, and behavior in the stock iOS and
+Android apps are still being tested; compatibility is not yet verified. The
+beta has not had an independent security audit. See [CODE_REVIEW.md](CODE_REVIEW.md).
 
 > **dev.8 issue:** A fresh gateway can reject **Save Chatter settings** with a
 > message about an enrollment URL even though organization sign-in is hidden.
-> The dev.9 candidate includes a fix; see [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
+> The fix is included in dev.9 and this beta; see [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
 
 ## Start here
 
@@ -25,7 +25,7 @@ listed in [CODE_REVIEW.md](CODE_REVIEW.md).
 | Diagnose an installation, sign-in, or audio problem | [Troubleshooting](TROUBLESHOOTING.md) |
 | Set up the InfraTAK Caddy route manually | [Caddy route guide](INFRATAK-CADDY.md) |
 | Build, test, or prepare a release | [Development](DEVELOPMENT.md) · [Release checklist](RELEASING.md) |
-| Contribute or understand voice sessions | [Contributing](CONTRIBUTING.md) · [Session contract](server/SESSION-CONTRACT.md) |
+| Contribute or inspect technical details | [Contributing](CONTRIBUTING.md) · [Session contract](server/SESSION-CONTRACT.md) · [Codec provenance](docs/CODEC-PROVENANCE.md) |
 
 ## What you need
 

@@ -9,7 +9,7 @@ gateway and does not rebuild CloudTAK or modify MeshRelayServer.
 For a shorter printable reference, see [Quick start (PDF)](docs/Chatter-Quick-Start.pdf).
 
 > **Testing status:** dev.8 has a confirmed fresh-install settings-save issue.
-> The dev.9 candidate includes a fix, which still needs a fresh-server test.
+> The fix is included in dev.9 and this beta; a fresh-server test is underway.
 > See [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
 
 ## 1. Gather what you need
@@ -45,14 +45,14 @@ before changing its Compose files.
 
 On your computer, download **`chatter-guided-VERSION.zip`** and
 **`SHA256SUMS`** from the same [GitHub release](https://github.com/atakraccoon/Chatter/releases).
-For the private development draft, you must be signed in to an account with
-access to the private repository.
+For a private draft, you must be signed in to an account with access to the
+repository. Public beta downloads are available from the release page.
 
 Copy both files to your VM using your normal file-transfer method. For example,
 replace `YOUR_SSH_HOST` with the SSH name or address you already use:
 
 ```sh
-scp ~/Downloads/chatter-guided-0.3.0-dev.9.zip ~/Downloads/SHA256SUMS \
+scp ~/Downloads/chatter-guided-0.3.0-beta.1.zip ~/Downloads/SHA256SUMS \
   ubuntu@YOUR_SSH_HOST:~/
 ```
 
@@ -62,7 +62,7 @@ session open.
 
 ```sh
 cd ~
-CH_VERSION="0.3.0-dev.9"
+CH_VERSION="0.3.0-beta.1"
 CH_ZIP="chatter-guided-${CH_VERSION}.zip"
 sha256sum "$CH_ZIP"
 cat SHA256SUMS

@@ -7,7 +7,7 @@ to change MeshRelayServer or rebuild CloudTAK to configure them.
 > **dev.8 fresh-install issue:** The first settings save can fail with an
 > enrollment-URL message even though that option is hidden. See
 > [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
-> The dev.9 candidate includes a fix. Keep your gateway data when updating.
+> The fix is included in dev.9 and later. Keep your gateway data when updating.
 
 ## Open the settings
 
@@ -79,7 +79,7 @@ expiry, permitted channels, and guest permissions.
 
 ### Organization sign-in
 
-The dev.8 and dev.9 runtime UI does not offer Authentik or other organization sign-in to
+The current runtime UI does not offer Authentik or other organization sign-in to
 administrators or users. Existing gateway code and saved settings are retained;
 hiding the controls is not a backend authorization boundary. Continue to apply
 your CloudTAK and MeshRelay access controls.

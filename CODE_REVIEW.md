@@ -4,6 +4,28 @@ This is a development review, not an independent audit or a declaration that
 the beta is safe for production. Findings were reviewed against the local
 0.3.0-dev.5 source snapshot and the private repository's accessible history.
 
+## Initial public beta review
+
+- The maintainer chose to make an initial beta available while clean-server,
+  upgrade, and stock iOS/Android audio tests are still underway. Automated
+  checks do not prove those live-device results.
+- The gateway no longer forwards an upstream account-success message to the
+  client, because that message can contain a MeshRelay device credential. A
+  regression test exercises a saved-device connection with a synthetic secret.
+- HTTP sign-in work is limited to 32 concurrent requests and at most 256
+  unclaimed native sessions. An integration test exercises both limits and
+  recovery. These global limits do not replace per-client rate limiting.
+- Both bundled Opus-related WebAssembly modules were rebuilt byte for byte
+  from pinned upstream source. See [docs/CODEC-PROVENANCE.md](docs/CODEC-PROVENANCE.md).
+- The original pinned Node image contained outdated BusyBox packages and
+  bundled package-manager advisories. The gateway now pins BusyBox packages to
+  Alpine's `1.38.0-r13` and removes npm and Yarn after its build. On
+  2026-12-29, Trivy reported no medium, high, or critical findings in the
+  tested amd64 and emulated arm64 images. Scans do not prove an image secure.
+- The maintainer verified the MIT terms of the two decoder packages; their
+  notices and copyright attribution are included. The optional official
+  builder's separate notice issue is outside the distributed offline bundle.
+
 ## Addressed in the dev.7 candidate
 
 - The guided package previously hard-coded the dev.2 archive and checksum.
@@ -20,8 +42,8 @@ the beta is safe for production. Findings were reviewed against the local
   and a mocked gateway/WebSocket revocation flow.
 - The old notices omitted the `puff` decompressor and upstream worker dependency.
   The candidate includes their notices and the upstream decoder lockfile. Full
-  correspondence between the WASM binary and its exact source/toolchain
-  remains a release gate.
+  correspondence between the WASM binaries and source was subsequently
+  checked in the initial beta review above.
 
 ## Additional changes in the dev.8 candidate
 
@@ -46,18 +68,18 @@ the beta is safe for production. Findings were reviewed against the local
   optional platform packages. Three npm packages declare a license without
   shipping a separate license file. CI packages pinned upstream decoder and
   libopus source snapshots. The pinned upstream README lists Emscripten 4.0.7,
-  but the compiler used for the bundled WASM remains unverified.
+  and both bundled modules were subsequently rebuilt as described above.
 
-## Open release gates
+## Outstanding beta limitations and stable-release work
 
-**High — fresh dev.8 settings save.** With a new data directory and no
+**Historical dev.8 settings-save issue.** With a new data directory and no
 organization enrollment URL, the gateway defaults a hidden organization method
 to enabled. The runtime UI preserves it while hiding its controls, and the
 gateway rejects the first administrator settings save. This was reproduced
 against the dev.8 gateway with a mock CloudTAK system administrator. The dev.9
-candidate preserves the inert setting while allowing unrelated account or guest
+and beta preserve the inert setting while allowing unrelated account or guest
 settings to save, and regression tests cover existing organization settings.
-The fix still needs a clean-server test; see [Troubleshooting](TROUBLESHOOTING.md).
+A clean-server test is underway; see [Troubleshooting](TROUBLESHOOTING.md).
 
 1. **High — live token revocation semantics.** If CloudTAK is temporarily
    unavailable the gateway retries rather than immediately ending voice. A
@@ -70,17 +92,20 @@ The fix still needs a clean-server test; see [Troubleshooting](TROUBLESHOOTING.m
    author and committer histories checked. Old objects may remain accessible by
    SHA and GitHub may retain cached copies; the owner accepts that residual risk.
    Check all release assets and avoid reintroducing old history from local clones.
-3. **High — distribution provenance.** The runtime vendor file is a prebuilt
-   decoder. Confirm exact libopus, puff, compiler and build inputs, make the
-   corresponding source available, and verify the actual release artifacts
-   and remaining notice provenance before claiming complete licensing coverage.
-   Upstream `@tak-ps/vue-tabler` metadata says ISC while its repository license
-   says MIT; confirm the exact package and obtain clarification as needed.
+3. **Medium — optional build dependencies and image redistribution.** The
+   bundled decoder modules have matching source rebuilds and notices. The
+   optional `@tak-ps/plugin` builder has incomplete notice provenance, while
+   `@tak-ps/vue-tabler` is in the official builder's lock as a peer, is not
+   copied into the offline runtime bundle, and has conflicting upstream
+   license metadata. Review them before distributing those tools or
+   a build that incorporates them. Anyone distributing a built gateway image
+   should review its own notices and corresponding-source duties.
 4. **Medium — resource limits.** WebSocket upgrades occur before CloudTAK
    authentication. The code has payload limits, an initial-message timeout,
-   and a global connection cap. Test concurrent use and consider per-client
-   limits and proxy/server protections before exposing a public beta.
-5. **Medium — installation and device compatibility.** The dev.9 gateway,
+   global connection and HTTP sign-in caps, and a pending-session cap. Test
+   concurrent use and consider per-client
+   limits, proxy protections, and load testing for their deployment.
+5. **Medium — installation and device compatibility.** The beta gateway,
    fresh installer, actual two-way audio and SSO-hidden UI still need testing
    with unmodified MeshRelay, CloudTAK 14.10, and stock iOS/Android clients.
    This environment cannot run the target VM or actual mobile apps. Existing
@@ -90,9 +115,8 @@ The fix still needs a clean-server test; see [Troubleshooting](TROUBLESHOOTING.m
    a structurally valid archive with the lockfile, but its output has not been
    tested on mobile. GitHub CI passed lint,
    type-check and build against CloudTAK 14.10's build-time plugin tree; this
-   does not establish runtime behavior in the mobile apps. The pinned Docker
-   base image and its operating-system dependencies still need vulnerability
-   and license review before release.
+   does not establish runtime behavior in the mobile apps. Recheck the pinned
+   Docker base and its operating-system dependencies as advisories change.
 7. **Medium — enrollment dependency.** Organization sign-in is hidden. The
    developer VM previously used a MeshRelay CSP patch for self-enrollment, so
    its success is not evidence that the same flow works on a stock server.

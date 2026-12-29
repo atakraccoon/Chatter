@@ -6,7 +6,14 @@ ENV NODE_ENV=production
 WORKDIR /app
 
 COPY gateway/package.json gateway/package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+# The pinned upstream base predates Alpine's BusyBox security update. Pin the
+# fixed packages and remove package managers after installing dependencies;
+# neither npm nor Yarn is needed while the gateway is running.
+RUN apk add --no-cache busybox=1.38.0-r13 busybox-binsh=1.38.0-r13 ssl_client=1.38.0-r13 \
+    && npm ci --omit=dev --no-audit --no-fund \
+    && rm -rf /usr/local/lib/node_modules /opt/yarn-v* /root/.npm \
+        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+        /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 COPY gateway/mrs1.mjs gateway/server.mjs gateway/request-origin.mjs gateway/enroll-complete.js gateway/mobile-enrollment.mjs gateway/session-monitor.mjs ./
 COPY public/chatter/ptt-audio-worklet.js ./

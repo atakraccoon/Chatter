@@ -35,6 +35,8 @@ const enrollmentStateLifetime = 10 * 60;
 const deviceCookieMaxAge = 60 * 60 * 24 * 30;
 const nativeLoginWindowMs = 10 * 60 * 1000;
 const nativeLoginFailureLimit = 8;
+const maxConcurrentHttpSignIns = 32;
+const maxPendingNativeSessions = 256;
 const maxWebSocketConnections = Number(process.env.CHATTER_MAX_WEBSOCKETS || 256);
 const pendingNativeSessions = new Map();
 const nativeLoginFailures = new Map();
@@ -43,6 +45,7 @@ let runtimeConfig;
 let deviceCookieKey;
 let deviceCookieEncryptionKey;
 let deviceCookieBindingKey;
+let activeHttpSignIns = 0;
 const gatewayFileUrl = new URL('.', import.meta.url);
 const enrollCompleteScript = readFileSync(new URL('enroll-complete.js', gatewayFileUrl), 'utf8');
 const audioWorkletScript = readFileSync(new URL('ptt-audio-worklet.js', gatewayFileUrl), 'utf8');
@@ -280,6 +283,20 @@ function sendJson(response, status, value, extraHeaders = {}) {
         ...extraHeaders
     });
     response.end(JSON.stringify(value));
+}
+
+function reserveHttpSignIn(response) {
+    if (activeHttpSignIns >= maxConcurrentHttpSignIns) {
+        sendJson(response, 429, { message: 'Chatter is handling too many sign-ins. Try again shortly.' }, { 'retry-after': '5' });
+        return undefined;
+    }
+    activeHttpSignIns += 1;
+    let released = false;
+    return () => {
+        if (released) return;
+        released = true;
+        activeHttpSignIns -= 1;
+    };
 }
 
 function cookieValue(header, name) {
@@ -893,6 +910,8 @@ const http = createServer((request, response) => {
     if (request.method === 'POST' && route === '/chatter/device/claim') {
         void (async () => {
             if (!requireSameOriginJson(request, response, 'Start the MeshRelay organization sign-in from Chatter.', mobile)) return;
+            const releaseSignIn = reserveHttpSignIn(response);
+            if (!releaseSignIn) return;
             let authenticatedSession;
             try {
                 const cloudTakUsername = await cloudTakUsernameFromRequest(request);
@@ -954,6 +973,8 @@ const http = createServer((request, response) => {
                         message: error instanceof Error ? error.message : 'MeshRelay enrollment could not be completed.'
                     });
                 }
+            } finally {
+                releaseSignIn();
             }
         })();
         return;
@@ -961,6 +982,8 @@ const http = createServer((request, response) => {
     if (request.method === 'POST' && route === '/chatter/device/enroll-code') {
         void (async () => {
             if (!requireSameOriginJson(request, response, 'Enter your MeshRelay enrollment code in Chatter.', mobile)) return;
+            const releaseSignIn = reserveHttpSignIn(response);
+            if (!releaseSignIn) return;
             let authenticatedSession;
             let cloudTakUsername;
             try {
@@ -1010,6 +1033,8 @@ const http = createServer((request, response) => {
                 if (cloudTakUsername && !(error instanceof CloudTakSessionError)) recordNativeLoginFailure(cloudTakUsername);
                 if (error instanceof CloudTakSessionError) sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
                 else sendJson(response, 401, { message: error instanceof Error ? error.message : 'MeshRelay enrollment failed.' });
+            } finally {
+                releaseSignIn();
             }
         })();
         return;
@@ -1017,6 +1042,8 @@ const http = createServer((request, response) => {
     if (request.method === 'POST' && route === '/chatter/device/login') {
         void (async () => {
             if (!requireSameOriginJson(request, response, 'Sign in from the Chatter panel.', mobile)) return;
+            const releaseSignIn = reserveHttpSignIn(response);
+            if (!releaseSignIn) return;
             let authenticatedSession;
             let cloudTakUsername;
             try {
@@ -1058,6 +1085,12 @@ const http = createServer((request, response) => {
                     sendSavedDevice(response, device, mobile);
                     return;
                 }
+                if (pendingNativeSessions.size >= maxPendingNativeSessions) {
+                    await authenticatedSession.close();
+                    authenticatedSession = undefined;
+                    sendJson(response, 503, { message: 'Chatter has too many pending sign-ins. Try again shortly.' }, { 'retry-after': '5' });
+                    return;
+                }
                 const sessionId = randomUUID();
                 pendingNativeSessions.set(sessionId, {
                     cloudTakUsername,
@@ -1088,6 +1121,8 @@ const http = createServer((request, response) => {
                 if (cloudTakUsername && !(error instanceof CloudTakSessionError)) recordNativeLoginFailure(cloudTakUsername);
                 if (error instanceof CloudTakSessionError) sendCloudTakError(response, error, 'Chatter could not verify your CloudTAK session.');
                 else sendJson(response, 401, { message: error instanceof Error ? error.message : 'MeshRelay sign-in failed.' });
+            } finally {
+                releaseSignIn();
             }
         })();
         return;
@@ -1790,7 +1825,8 @@ webSockets.on('connection', (webSocket, request) => {
             };
             webSocket.send(JSON.stringify({
                 type: 'authenticated',
-                message: result.message,
+                // The upstream success message may contain a device credential.
+                message: 'MeshRelay account verified.',
                 voiceAvailable: true,
                 callsign: sessionCallsign,
                 agency,

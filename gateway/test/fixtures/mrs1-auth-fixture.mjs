@@ -1,9 +1,13 @@
 export async function authenticate({ agency, username, credential }) {
-    if (agency !== 'TEST' || username !== 'mesh-user' || !['one-time-code', 'account-password'].includes(credential)) {
+    const deviceKey = 'ab'.repeat(32);
+    if (agency !== 'TEST' || username !== 'mesh-user' || !['one-time-code', 'account-password', 'slow-password', deviceKey].includes(credential)) {
         throw new Error('Fixture rejected the credential.');
     }
+    if (credential === 'slow-password') await new Promise((resolve) => setTimeout(resolve, 1000));
     return {
-        deviceKey: credential === 'one-time-code' ? 'ab'.repeat(32) : undefined,
+        // Simulate an upstream success message containing a sensitive device key.
+        message: credential === deviceKey ? `MeshRelay signed in|devkey=${deviceKey}` : 'MeshRelay signed in',
+        deviceKey: credential === 'one-time-code' || credential === deviceKey ? deviceKey : undefined,
         session: { async close() {}, async send() {} }
     };
 }

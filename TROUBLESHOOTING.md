@@ -2,7 +2,7 @@
 
 Start with the symptom below. These checks apply to the guided runtime
 installation in [INSTALL.md](INSTALL.md); older build-time and marketplace
-experiments can use different names and paths. A development build is not yet
+experiments can use different names and paths. This beta is not yet
 validated for every server or phone.
 
 **Before sharing diagnostics:** remove passwords, tokens, cookies, guest invite
@@ -17,10 +17,10 @@ settings**, even though the runtime UI does not show that option.
 
 This was reproduced on a fresh dev.8 gateway: a hidden organization-sign-in
 setting defaults on while its enrollment URL is empty. It can block saving
-account or guest settings. The dev.9 candidate includes a fix; use the
+account or guest settings. The fix is included in dev.9 and later; use the
 matching gateway and plugin together when testing it. Keep the gateway volume
 and your configuration details; do not enable SSO or patch MeshRelay merely to
-work around this Chatter bug. If the message persists on dev.9, record the
+work around this Chatter bug. If the message persists on a later version, record the
 gateway and plugin versions and report it to the Chatter maintainer.
 
 ## Installer stops before the gateway starts
@@ -119,7 +119,7 @@ general troubleshooting step.
    administrator to check the saved account and guest options and, for guests,
    the event and its expiration. Guests still need a CloudTAK login.
 4. **Administrator settings** appears only to a CloudTAK system administrator.
-   Organization/Authentik sign-in is intentionally hidden in dev.8 and dev.9.
+   Organization/Authentik sign-in is intentionally hidden in this beta.
 
 ## Sign-in fails or no voice channels appear
 
@@ -135,6 +135,9 @@ general troubleshooting step.
   to the invitation's host. Check that the event allows the intended channel.
 - A successful Chatter health check or a WebSocket upgrade does not guarantee
   MeshRelay authentication, channel authorization, or two-way voice.
+- A temporary **too many sign-ins** response means the gateway has reached a
+  safety limit. Wait briefly and retry; if it persists, inspect gateway logs
+  and review proxy protections with your server administrator.
 
 ## Microphone, PTT, or speaker does not work
 

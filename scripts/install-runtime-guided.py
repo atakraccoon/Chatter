@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from contextlib import contextmanager
 
-VERSION = '0.3.0-dev.9'
+VERSION = '0.3.0-beta.1'
 PROJECT = 'chatter-runtime-gateway'
 INSTALL_ROOT = Path('/var/lib/cloudtak-chatter-runtime')
 PACKAGE_ROOT = Path(__file__).resolve().parent
@@ -541,7 +541,7 @@ def update_managed_installation(metadata, api, network):
 
 
 def run_installer():
-    print(f'Chatter runtime gateway installer {VERSION} (development build)')
+    print(f'Chatter runtime gateway installer {VERSION} (beta)')
     verify_package(PACKAGE_ROOT)
     run(['docker', 'info'], capture=True)
     run(['docker', 'compose', 'version'], capture=True)

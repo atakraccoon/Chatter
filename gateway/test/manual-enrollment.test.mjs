@@ -9,6 +9,7 @@ import process from 'node:process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
 
 const gatewayDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -20,7 +21,7 @@ async function listen(server) {
     return server.address().port;
 }
 
-test('manual enrollment requires a CloudTAK session and binds the device to its owner', async (t) => {
+test('manual enrollment enforces identity, device privacy, and sign-in capacity', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'chatter-enrollment-'));
     const cloudtak = createServer((request, response) => {
         const users = { 'Bearer alpha-token-123456': 'alpha', 'Bearer bravo-token-123456': 'bravo' };
@@ -34,7 +35,9 @@ test('manual enrollment requires a CloudTAK session and binds the device to its 
     const gatewayPort = await listen(spare);
     await new Promise((resolve) => spare.close(resolve));
     let child;
+    let socket;
     t.after(async () => {
+        socket?.terminate();
         if (child && child.exitCode === null) {
             child.kill('SIGTERM');
             await once(child, 'exit');
@@ -99,6 +102,16 @@ test('manual enrollment requires a CloudTAK session and binds the device to its 
     assert.equal(ownerConfig.gatewayProtocol, 'chatter-runtime/1');
     assert.ok(ownerConfig.capabilities.includes('manual-enrollment-v1'));
     assert.equal((await config('bravo-token-123456')).deviceAvailable, false);
+    socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}/chatter/mobile/ws`, { origin });
+    await once(socket, 'open');
+    const received = once(socket, 'message');
+    socket.send(JSON.stringify({ type: 'connect', cloudTakToken: 'alpha-token-123456', deviceToken: result.deviceToken }));
+    const [message] = await received;
+    const authenticated = JSON.parse(message.toString());
+    assert.equal(authenticated.type, 'authenticated');
+    assert.equal(JSON.stringify(authenticated).includes('devkey='), false);
+    assert.equal(JSON.stringify(authenticated).includes('ab'.repeat(32)), false);
+    socket.terminate();
     const adminHeaders = { origin, authorization: 'Bearer alpha-token-123456' };
     const adminSettings = await (await fetch(`${base}/chatter/mobile/admin/config`, { headers: adminHeaders })).json();
     const update = (token, settings) => fetch(`${base}/chatter/mobile/admin/config`, {
@@ -112,6 +125,29 @@ test('manual enrollment requires a CloudTAK session and binds the device to its 
     assert.equal((await post(body)).status, 403);
     assert.equal((await config('alpha-token-123456')).deviceAvailable, false);
     assert.equal((await update('alpha-token-123456', adminSettings)).status, 200);
+    const login = (password) => fetch(`${base}/chatter/mobile/device/login`, {
+        method: 'POST',
+        headers: { origin, authorization: 'Bearer alpha-token-123456', 'content-type': 'application/json' },
+        body: JSON.stringify({ agency: 'TEST', username: 'mesh-user', password })
+    });
+    const concurrent = await Promise.all(Array.from({ length: 40 }, () => login('slow-password')));
+    assert.equal(concurrent.filter((response) => response.status === 200).length, 32);
+    assert.equal(concurrent.filter((response) => response.status === 429).length, 8);
+    const pending = await login('account-password');
+    assert.equal(pending.status, 200);
+    const { sessionId } = await pending.json();
+    for (let i = 0; i < 223; i++) assert.equal((await login('account-password')).status, 200);
+    const full = await login('account-password');
+    assert.equal(full.status, 503);
+    assert.equal(full.headers.get('retry-after'), '5');
+    socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}/chatter/mobile/ws`, { origin });
+    await once(socket, 'open');
+    const resumed = once(socket, 'message');
+    socket.send(JSON.stringify({ type: 'connect', cloudTakToken: 'alpha-token-123456', nativeSessionId: sessionId }));
+    const [resumeMessage] = await resumed;
+    assert.equal(JSON.parse(resumeMessage.toString()).type, 'authenticated');
+    assert.equal((await login('account-password')).status, 200);
+    socket.terminate();
     for (let i = 0; i < 8; i++) assert.equal((await post({ ...body, code: 'invalid' })).status, 401);
     assert.equal((await post(body)).status, 429);
     assert.equal(output.includes(body.code), false);

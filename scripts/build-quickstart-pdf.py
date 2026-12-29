@@ -95,7 +95,7 @@ def footer(canvas, document):
     canvas.line(0.7 * inch, 0.48 * inch, width - 0.7 * inch, 0.48 * inch)
     canvas.setFillColor(MUTED)
     canvas.setFont('Helvetica', 7)
-    canvas.drawString(0.7 * inch, 0.30 * inch, f'Chatter {VERSION}  |  Development quick start')
+    canvas.drawString(0.7 * inch, 0.30 * inch, f'Chatter {VERSION}  |  Beta quick start')
     canvas.drawRightString(width - 0.7 * inch, 0.30 * inch, str(document.page))
     canvas.restoreState()
 
@@ -125,7 +125,7 @@ def main():
                                  bottomMargin=0.65 * inch, title='Chatter quick start',
                                  author='Camden Bell (ATAK Raccoon)')
     story = page_title('CHATTER / GET STARTED', 'Install the gateway',
-                       f'Ubuntu + InfraTAK  |  {escape(VERSION)}  |  Private development candidate')
+                       f'Ubuntu + InfraTAK  |  {escape(VERSION)}  |  Public beta; testing underway')
     story += [
         callout('<b>Before you begin:</b> CloudTAK, MeshRelayServer, Docker Compose and '
                 'systemd Caddy should already work on the same host. You need a CloudTAK '
@@ -175,10 +175,10 @@ sudo python3 "$CH_DIR/chatter-guided-${CH_VERSION}/install.py"'''),
             ('Sign-in options', 'Enable account sign-in and/or guest events. For each guest event add a display name and the complete MeshRelay web guest link.'),
         ]),
         P('Select <b>Save Chatter settings</b>. Each user still signs in to CloudTAK, '
-          'including guest-event users. Organization/Authentik sign-in is hidden in this candidate.', 'small'),
+          'including guest-event users. Organization/Authentik sign-in is hidden in this beta.', 'small'),
         callout('<b>Version note:</b> A fresh dev.8 gateway can reject the first settings '
-                'save with an enrollment-URL message. The dev.9 candidate includes a fix '
-                'that still needs a clean-server test.', AMBER),
+                'save with an enrollment-URL message. The fix is in dev.9 and this beta; '
+                'clean-server testing is underway.', AMBER),
         P('5  Test two-way audio', 'heading'),
         P('Sign in to Chatter, select <b>Enable microphone and speaker</b>, allow '
           'permission, and choose a channel. From a second device on the same permitted '

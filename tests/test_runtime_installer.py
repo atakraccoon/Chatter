@@ -102,8 +102,10 @@ class InstallerTests(unittest.TestCase):
             for name in ('LICENSE', 'README.md', 'INSTALL.md', 'docs/Chatter-Quick-Start.pdf', 'ADMIN-GUIDE.md', 'USER-GUIDE.md',
                          'TROUBLESHOOTING.md', 'SECURITY.md', 'INFRATAK-CADDY.md', 'THIRD-PARTY-NOTICES.md',
                          'CONTRIBUTING.md', 'server/SESSION-CONTRACT.md',
+                         'docs/CODEC-PROVENANCE.md', 'source/scripts/verify-codec-wasm.mjs',
                          'licenses/ws-MIT.txt', 'runtime/vendor-src/puff/puff.c',
-                         'licenses/container-base/alpine-packages.json', 'licenses/container-base/node-LICENSE.txt',
+                         'licenses/container-base/alpine-packages.json', 'licenses/container-base/runtime-package-metadata.json',
+                         'licenses/container-base/node-LICENSE.txt',
                          'source/runtime/vendor-src/puff/puff.c', 'source/scripts/build-quickstart-pdf.py',
                          'gateway/session-monitor.mjs'):
                 self.assertIn(prefix + name, names)

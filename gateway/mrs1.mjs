@@ -539,7 +539,6 @@ export async function authenticate({ host, port, serverFingerprint, agency, user
         keepSession = true;
         return {
             authenticated: true,
-            message: parsed.message,
             deviceKey: parsed.deviceKey,
             session
         };

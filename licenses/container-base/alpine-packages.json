@@ -200,5 +200,10 @@
   "imageNodeVersions": {
     "linux/amd64": "24.24.0",
     "linux/arm64": "24.24.0"
+  },
+  "runtimePackageOverrides": {
+    "busybox": "1.38.0-r13",
+    "busybox-binsh": "1.38.0-r13",
+    "ssl_client": "1.38.0-r13"
   }
 }

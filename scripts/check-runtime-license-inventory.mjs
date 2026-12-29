@@ -38,4 +38,4 @@ for (const [path, item] of locked) {
 }
 assert.equal(summary.packages, locked.length, 'license inventory summary is stale');
 assert.equal(summary.missingOrNeedsReview, inventory.unresolved.length, 'license review count is stale');
-console.log(`Checked ${locked.length} locked packages; ${inventory.unresolved.length} license entries require review.`);
+console.log(`Checked ${locked.length} locked packages; ${inventory.unresolved.length} package records lack a separate license file. See THIRD-PARTY-NOTICES.md for review status.`);

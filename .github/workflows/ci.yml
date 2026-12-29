@@ -103,6 +103,8 @@ jobs:
           node-version: 24
       - name: Install locked build dependencies without lifecycle scripts
         run: npm ci --prefix runtime --ignore-scripts --no-audit --no-fund
+      - name: Verify the bundled codec WebAssembly hashes
+        run: node scripts/verify-codec-wasm.mjs
       - name: Build and check the official plugin archive
         run: |
           npm --prefix runtime run build

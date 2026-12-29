@@ -6,9 +6,12 @@ comes from the [wasm-audio-decoders source](https://github.com/eshaz/wasm-audio-
 [simple-yenc](https://github.com/eshaz/simple-yenc) uses the MIT License.
 
 Upstream identifies Ethan Halsall as the author of `wasm-audio-decoders` and
-declares its original source MIT licensed. The published decoder and common
-packages did not include a separate license file with a dated copyright notice;
-the standard MIT terms are reproduced below without asserting an upstream year.
+declares its original source MIT licensed. The vendored decoder's upstream
+banner identifies the following copyright. The decoder and common npm
+packages did not include separate license files; the applicable MIT terms are
+reproduced below.
+
+Copyright 2021-2026 Ethan Halsall (wasm-audio-decoders).
 Copyright 2021-2023 Ethan Halsall (simple-yenc).
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
