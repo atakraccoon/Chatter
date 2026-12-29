@@ -72,6 +72,28 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  guided-update-docker:
+    name: Guided gateway update and rollback with Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test data preservation and rollback with real Docker volumes
+        env:
+          CHATTER_RUN_DOCKER_INTEGRATION: '1'
+        run: |
+          set -o pipefail
+          python3 -m unittest discover -s tests -p 'test_docker_update.py' -v 2>&1 | tee "$RUNNER_TEMP/gateway-update-test.log"
+      - name: Summarize gateway update failures
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/gateway-update-test.log" ]; then
+            echo '### Gateway update test diagnostics' >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 100 "$RUNNER_TEMP/gateway-update-test.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   cloudtak-compatibility:
     name: CloudTAK 14.10 compatibility
     runs-on: ubuntu-latest

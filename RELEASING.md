@@ -3,9 +3,11 @@
 This repository is still being prepared. Keep the repository and release private
 until the outstanding gates in [CODE_REVIEW.md](CODE_REVIEW.md) and the public
 beta checklist have been completed. The branch histories were rewritten to
-remove identified private details, but GitHub can retain older commits through
-pull-request refs, cached views, workflow runs, and the private backup artifact.
-Review those copies and GitHub account email settings before changing visibility.
+remove identified private details. The owner downloaded the private history
+backup, and the artifact and identified old workflow runs were removed. Older
+commit objects may remain accessible by SHA or through caches; the owner accepts
+that residual exposure. Review the assets and account settings before changing
+visibility and do not restore the old history.
 
 ## Build and verify the exact candidate
 

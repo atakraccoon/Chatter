@@ -23,6 +23,21 @@ the beta is safe for production. Findings were reviewed against the local
   correspondence between the WASM binary and its exact source/toolchain
   remains a release gate.
 
+## Additional changes in the dev.8 candidate
+
+- Guided updates check that the installed gateway and Compose layout match the
+  managed installer, then build a replacement, copy and verify the stopped
+  gateway's data, and retain the old volume and a recovery record. Automated
+  failure and interruption tests cover the intended recovery path. A successful
+  test on real deployments is still required; retained copies contain secrets.
+- A configurable global cap now limits concurrent gateway WebSocket connections,
+  including connections waiting to authenticate. This does not enforce per-IP
+  limits or replace rate limiting and load testing.
+- The private history-backup artifact and identified old workflow runs were
+  removed after the owner downloaded the backup; a follow-up check confirmed
+  they were absent. Old commit objects may still be accessible by SHA and the
+  owner accepts that residual exposure.
+
 ## Open release gates
 
 1. **High — live token revocation semantics.** If CloudTAK is temporarily
@@ -33,10 +48,9 @@ the beta is safe for production. Findings were reviewed against the local
 2. **High — repository history and privacy.** The five branch histories were
    rewritten to replace the identified deployment hostnames and personal commit
    email. The three current pull-request test merges were regenerated and their
-   author and committer histories checked. Old commits remain accessible by SHA,
-   and the private backup artifact retains the original history. Address cached
-   copies and artifacts before making the repository public. Replace old clones
-   or carefully clean them without reintroducing the old history.
+   author and committer histories checked. Old objects may remain accessible by
+   SHA and GitHub may retain cached copies; the owner accepts that residual risk.
+   Check all release assets and avoid reintroducing old history from local clones.
 3. **High — distribution provenance.** The runtime vendor file is a prebuilt
    decoder. Confirm exact libopus, puff, compiler and build inputs, make the
    corresponding source available, and inventory the actual release builder's
@@ -44,14 +58,14 @@ the beta is safe for production. Findings were reviewed against the local
    Upstream `@tak-ps/vue-tabler` metadata says ISC while its repository license
    says MIT; confirm the exact package and obtain clarification as needed.
 4. **Medium — resource limits.** WebSocket upgrades occur before CloudTAK
-   authentication. The code has payload limits and an initial-message timeout,
-   but no global connection cap. Test concurrent use and set appropriate
-   proxy/server limits before exposing a public beta.
+   authentication. The code has payload limits, an initial-message timeout,
+   and a global connection cap. Test concurrent use and consider per-client
+   limits and proxy/server protections before exposing a public beta.
 5. **Medium — installation and device compatibility.** The dev.7 gateway,
    fresh installer, actual two-way audio and SSO-disabled UI still need testing
    with unmodified MeshRelay, CloudTAK 14.10, and stock iOS/Android clients.
    This environment cannot run the target VM or actual mobile apps. Existing
-   installations need a separately verified gateway upgrade procedure.
+   installations need a live test of the new gateway upgrade and recovery.
 6. **Medium — reproducibility and build coverage.** The release candidate uses
    an experimental Node 24 offline builder. The official plugin builder and a
    complete runtime npm lockfile remain unverified. GitHub CI passed lint,

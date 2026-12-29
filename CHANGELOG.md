@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased: 0.3.0-dev.8
+
+- Add a guided update for previously guided gateway installations. The updater
+  builds the replacement first, copies and verifies gateway data to a new Docker
+  volume, and retains the original volume for recovery. It leaves the Caddy route
+  in place and offers to restore the prior gateway if an update is interrupted.
+- Limit concurrent WebSocket connections to reduce resource exhaustion before
+  clients authenticate. The default limit is 256 and can be configured on the
+  gateway; it is not a substitute for broader rate limiting.
+- Clarify that CloudTAK plugin updates should remove the previous plugin record
+  before uploading the matching archive.
+
+The update is a development candidate. Automated tests cannot establish a
+successful migration on every host or replace the device tests below.
+
 ## Unreleased: 0.3.0-dev.7
 
 - Prepare a runtime plugin candidate for CloudTAK 14.10.0 and its stock mobile apps.

@@ -60,11 +60,12 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
 Run on a working Ubuntu InfraTAK host with Docker Compose, CloudTAK, and MeshRelay:
     sudo python3 install.py
 
-The installer prompts before it builds/starts a gateway. It creates a new Docker
-volume, checks local health, and can configure the InfraTAK Caddy site only after
-showing the proposed route and receiving explicit confirmation. Existing installs,
-ports, and Caddy Chatter routes are never overwritten. If it stops after creating
-files, inspect the reported path and Docker logs before retrying.
+The installer prompts before it builds/starts a gateway. For a fresh install it
+creates a new Docker volume and can configure the InfraTAK Caddy site after explicit
+confirmation. For an existing guided install it can copy and verify the gateway data
+into a new volume, retain the previous volume for rollback, and leave Caddy unchanged.
+It refuses modified or unrecognized installations. An update briefly interrupts voice.
+If an update is interrupted, rerun this installer and follow the recovery prompt.
 
 The matching {installer.RUNTIME_TAR} is included in this folder; upload
 it via CloudTAK Admin > Plugins, then enable it in the stock mobile app. Configure

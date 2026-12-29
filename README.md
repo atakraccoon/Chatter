@@ -2,7 +2,7 @@
 
 Chatter is an **experimental runtime plugin** that connects CloudTAK users to
 MeshRelay push-to-talk voice through a separate Chatter gateway. This repository
-is preparing for a public beta; the current dev.7 candidate is **not yet a
+is preparing for a public beta; the current dev.8 candidate is **not yet a
 verified public release**.
 
 ## What you need
@@ -21,6 +21,9 @@ The plugin is uploaded through CloudTAK's plugin administration; it does not
 require a CloudTAK source change or rebuild. A gateway and an owner-approved
 proxy route are still required. TAK Portal marketplace publication is a future
 goal; a catalog entry in this repository does not make it available there.
+The guided installer still requires SSH and `sudo`; it detects and updates its
+own existing gateway installations while retaining the prior data volume for
+rollback. Updates briefly interrupt voice and do not change Caddy.
 
 ## Downloads
 

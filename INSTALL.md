@@ -2,10 +2,10 @@
 
 This guide is for an Ubuntu host where InfraTAK has already installed CloudTAK,
 MeshRelayServer, Docker Compose and host-managed Caddy on the same machine.
-The guided installer only supports a **fresh** Chatter gateway installation.
-It does not migrate an existing gateway, overwrite its data, rebuild CloudTAK,
-or modify MeshRelay. This candidate has not completed the public-beta test
-matrix; run it only on a test system.
+The guided installer supports a fresh installation and updates to gateways
+created by this same guided installer. It does not rebuild CloudTAK or modify
+MeshRelay. This candidate has not completed the public-beta test matrix; run
+it only on a test system.
 
 ## 1. Before you begin
 
@@ -16,10 +16,11 @@ from your MeshRelay administrator; it is not the website certificate
 fingerprint. Back up the host according to your normal procedures.
 
 The gateway stores settings, invitation links, and a private cookie key in a
-Docker volume. Protect and back up this volume. Never post its contents. If an
-older Chatter gateway or `/chatter` route already exists, stop and review the
-migration path rather than deleting its volume. The guided installer stops when
-it detects conflicting state or port 8782 in use.
+Docker volume. Protect and back up this volume. Never post its contents. The
+updater needs enough free disk space for a second copy of this data and a new
+gateway image. It retains the original volume as a point-in-time rollback.
+Manually installed or modified gateways and conflicting routes still require
+review; the installer will not overwrite an unrecognized setup.
 
 ## 2. Download and run the installer
 
@@ -50,14 +51,28 @@ python3 -m zipfile -e ~/chatter-guided-VERSION.zip "$CH_INSTALL_DIR"
 sudo python3 "$CH_INSTALL_DIR/chatter-guided-VERSION/install.py"
 ```
 
-The installer shows the CloudTAK network, a new gateway data volume and its
-proposed action. Confirm only after reviewing them. It offers to create an
-InfraTAK site-specific Caddy include: review the exact route and type the
-requested confirmation to apply it. Otherwise leave Caddy unchanged and have
-the proxy owner add the route. The installer validates and reloads Caddy if
-approved. For nonstandard Caddy or another proxy, follow [INFRATAK-CADDY.md](INFRATAK-CADDY.md)
-or your proxy's documentation. No owner-approved proxy route means Chatter
-cannot reach the gateway from CloudTAK.
+For a fresh install, the installer shows the CloudTAK network, a new gateway
+data volume and its proposed action. It offers to create an InfraTAK Caddy
+include; review the exact route and confirm it, or arrange the route manually.
+The installer validates and reloads Caddy if approved. For nonstandard Caddy
+or another proxy, follow [INFRATAK-CADDY.md](INFRATAK-CADDY.md). Without a
+working route, Chatter cannot reach the gateway.
+
+For an existing guided installation, run the **new version's same command**.
+The installer checks the existing project, Compose file, network, container,
+and volume before offering an update. Type `UPDATE` to confirm. It builds the
+new gateway, briefly stops voice, copies and verifies the data, and starts the
+replacement on the same route. It does not alter Caddy. The old data volume and
+recovery snapshot are retained; both may contain credentials or invitation
+links and must remain private. Review the printed volume names before removing
+any backups later.
+
+If the update fails after stopping the gateway, the installer attempts to start
+the previous gateway using the original volume. If an update is interrupted or
+automatic recovery fails, rerun the installer: it offers to restore the prior
+gateway. Recovery uses the prior point-in-time data, and retains the replacement
+volume for inspection. A custom Compose file, missing metadata, changed network,
+or non-guided installation causes the updater to stop without overwriting it.
 
 ## 3. Upload the plugin and configure Chatter
 
@@ -75,12 +90,12 @@ container, not the host. Enable account sign-in and/or add guest events; guest
 URLs are sensitive bearer links. Choose the callsign behavior, then save.
 Organization/Authentik sign-in is not offered in this candidate.
 
-For an existing plugin record, CloudTAK has displayed the new version while
-continuing to load older code in one observed test. Back up settings and keep
-the prior archive before changing it. If an update does not take effect,
-remove the old plugin record, upload the new archive and re-enable it on each
-affected client. Confirm the executing bundle and test; deleting the plugin
-record must not be treated as a reason to delete the gateway volume.
+For an update, back up any CloudTAK plugin settings and keep the previous
+archive, then remove the old Chatter plugin record, upload the new `.tar.gz`,
+and re-enable it on each affected client. In one observed test, replacing the
+archive without removing the record showed the new version while loading old
+code. Removing the plugin record is not a reason to delete either gateway volume.
+Confirm the executing bundle and test audio after updating.
 
 ## 4. Test
 

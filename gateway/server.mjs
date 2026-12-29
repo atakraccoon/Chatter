@@ -35,6 +35,7 @@ const enrollmentStateLifetime = 10 * 60;
 const deviceCookieMaxAge = 60 * 60 * 24 * 30;
 const nativeLoginWindowMs = 10 * 60 * 1000;
 const nativeLoginFailureLimit = 8;
+const maxWebSocketConnections = Number(process.env.CHATTER_MAX_WEBSOCKETS || 256);
 const pendingNativeSessions = new Map();
 const nativeLoginFailures = new Map();
 const mobileEnrollments = new MobileEnrollments();
@@ -76,6 +77,9 @@ try {
     throw new Error('CLOUDTAK_API_ORIGIN must be an exact HTTP or HTTPS origin');
 }
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('CHATTER_GATEWAY_PORT must be a valid port number');
+if (!Number.isInteger(maxWebSocketConnections) || maxWebSocketConnections < 1 || maxWebSocketConnections > 4096) {
+    throw new Error('CHATTER_MAX_WEBSOCKETS must be an integer from 1 to 4096');
+}
 
 function normalizedEnrollUrl(value) {
     if (typeof value !== 'string' || !value.trim()) return '';
@@ -1168,6 +1172,12 @@ http.on('upgrade', (request, socket, head) => {
     if (!authorizedOrigin) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
+        return;
+    }
+    // Count unauthenticated and authenticated sockets together so stalled
+    // sign-ins cannot allocate an unbounded number of gateway sessions.
+    if (webSockets.clients.size >= maxWebSocketConnections) {
+        socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 5\r\n\r\n');
         return;
     }
     webSockets.handleUpgrade(request, socket, head, (webSocket) => {

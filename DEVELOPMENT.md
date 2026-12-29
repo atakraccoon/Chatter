@@ -37,6 +37,9 @@ node runtime/verify-bundle.mjs
 
 Python installer tests require PyYAML. These tests include mocks and do not
 replace a live InfraTAK, CloudTAK, MeshRelay and mobile-device test.
+CI also runs `tests/test_docker_update.py` with
+`CHATTER_RUN_DOCKER_INTEGRATION=1` on an isolated Docker project. This exercises
+volume copying, gateway startup and rollback without a live CloudTAK server.
 
 ## Before public release
 
@@ -45,10 +48,9 @@ replace a live InfraTAK, CloudTAK, MeshRelay and mobile-device test.
 - Test two-way account and guest audio, channels, PTT, output selection,
   interruptions and privacy on web, stock Android and stock iOS. Record exact
   versions and publish only the combinations actually verified.
-- Review the private repository's entire Git history and release assets for
-  credentials and private metadata. Old history contains a deployment hostname;
-  removing it from the latest files does not remove it from old commits. A
-  history rewrite needs a deliberate owner decision and collaborator plan.
+- Review the release assets for credentials and private metadata. Identified
+  history was rewritten and the private backup artifact was removed; older
+  commit objects may still be accessible by SHA, which the owner accepts.
 - Confirm the provenance, full source and notices of the exact bundled Opus
   decoder and all dependencies of the actual release build. The vendored JS is
   prebuilt; the precise upstream codec build inputs still need verification.
@@ -57,9 +59,9 @@ replace a live InfraTAK, CloudTAK, MeshRelay and mobile-device test.
   identity change. During API outages it retries; stateless tokens may remain
   valid until expiry. Test active voice during logout and renewal.
 - Run independent security review and resource/exhaustion testing. The
-  gateway accepts unauthenticated WebSocket upgrades before the first message
-  and has a timeout but no global connection cap. Production proxy protections
-  and limits need review.
+  gateway accepts unauthenticated WebSocket upgrades before the first message;
+  its timeout and global connection cap do not replace proxy protections or
+  per-client rate limits.
 - Prepare tagged release assets, checksums, a private security reporting path,
   supported versions and release notes. Do not mark this development candidate
   as public-ready until its gates pass.

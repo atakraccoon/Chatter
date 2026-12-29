@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fresh-install the Chatter runtime gateway on an InfraTAK host.
+"""Install or update the Chatter runtime gateway on an InfraTAK host.
 
 Run this file from its packaged directory. Caddy is changed only after the
 operator sees the exact proposed change and types an explicit confirmation.
@@ -7,6 +7,7 @@ operator sees the exact proposed change and types an explicit confirmation.
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -18,14 +19,16 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from contextlib import contextmanager
 
-VERSION = '0.3.0-dev.7'
+VERSION = '0.3.0-dev.8'
 PROJECT = 'chatter-runtime-gateway'
 INSTALL_ROOT = Path('/var/lib/cloudtak-chatter-runtime')
 PACKAGE_ROOT = Path(__file__).resolve().parent
 CADDYFILE = Path('/etc/caddy/Caddyfile')
 SITES_ROOT = Path('/etc/caddy/sites.d')
 HOST_PORT = 8782
+LOCK_PATH = Path('/run/lock/chatter-runtime-gateway.lock')
 RUNTIME_TAR = f'chatter-mobile-{VERSION}.tar.gz'
 # Replaced by the package builder with the hash of the bundled runtime archive.
 RUNTIME_HASH = 'UNPACKAGED'
@@ -40,6 +43,23 @@ SNIPPET = '@chatterGateway path /chatter /chatter/*\nhandle @chatterGateway {\n 
 
 class InstallError(Exception):
     pass
+
+
+@contextmanager
+def installer_lock():
+    """Prevent concurrent installs or updates from changing the same gateway."""
+    try:
+        fd = os.open(LOCK_PATH, os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    except OSError as exc:
+        raise InstallError('Could not open the gateway installer lock safely.') from exc
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise InstallError('Another Chatter installer is already running; wait for it to finish.') from exc
+        yield
+    finally:
+        os.close(fd)
 
 
 def run(args, *, capture=False, check=True):
@@ -122,12 +142,13 @@ def port_is_free(port):
             return False
 
 
-def compose_text(source, network, volume):
+def compose_text(source, network, volume, image=None):
     # JSON strings are also valid YAML scalars, preventing YAML injection.
     q = json.dumps
+    image_line = f'    image: {q(image)}\n' if image else ''
     return f'''services:
   gateway:
-    build:
+{image_line}    build:
       context: {q(str(source))}
       dockerfile: gateway/Dockerfile
     restart: unless-stopped
@@ -248,20 +269,289 @@ def caddy_change(host):
     return True
 
 
-def main():
-    if os.geteuid() != 0:
-        raise InstallError('Run as root: sudo python3 install.py')
+def atomic_write(path, data, mode=0o600):
+    """Replace a managed file without leaving a partially written file."""
+    temp = path.with_name(f'.{path.name}.{secrets.token_hex(8)}.tmp')
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), mode)
+    try:
+        with os.fdopen(fd, 'w') as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        if temp.exists():
+            temp.unlink()
+
+
+def valid_docker_name(value):
+    return isinstance(value, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', value) is not None
+
+
+def managed_installation(metadata_text, compose):
+    """Validate the supported guided layout before touching an existing install."""
+    try:
+        metadata = json.loads(metadata_text)
+    except (ValueError, TypeError) as exc:
+        raise InstallError('Existing installation metadata is invalid; no update was made.') from exc
+    if not isinstance(metadata, dict):
+        raise InstallError('Existing installation metadata is invalid; no update was made.')
+    for key in ('version', 'volume', 'network', 'api'):
+        if not isinstance(metadata.get(key), str) or not metadata[key]:
+            raise InstallError(f'Existing installation metadata is missing {key}; no update was made.')
+    if not valid_docker_name(metadata['volume']) or not valid_docker_name(metadata['network']):
+        raise InstallError('Existing Docker volume or network name is invalid; no update was made.')
+    root = INSTALL_ROOT.resolve()
+    source = Path(metadata.get('source', str(INSTALL_ROOT / 'source')))
+    if not source.is_absolute():
+        raise InstallError('Existing build source path is not absolute; no update was made.')
+    try:
+        relative = source.relative_to(INSTALL_ROOT)
+    except ValueError as exc:
+        raise InstallError('Existing build source is outside the managed directory; no update was made.') from exc
+    parts = relative.parts
+    if not (parts == ('source',) or (len(parts) == 3 and parts[0] == 'releases'
+                                    and valid_docker_name(parts[1]) and parts[2] == 'source')):
+        raise InstallError('Existing build source layout is not supported; no update was made.')
+    current = INSTALL_ROOT
+    for part in parts:
+        current /= part
+        if current.is_symlink():
+            raise InstallError('Existing build source contains a symlink; no update was made.')
+    if source.resolve() != root.joinpath(*parts) or not source.is_dir():
+        raise InstallError('Existing build source is missing or unsafe; no update was made.')
+    image = metadata.get('image')
+    if image is not None and (not isinstance(image, str)
+                              or not re.fullmatch(r'chatter-runtime-gateway:[a-z0-9][a-z0-9_.-]{0,127}', image)):
+        raise InstallError('Existing gateway image name is not managed by this installer.')
+    if compose != compose_text(source, metadata['network'], metadata['volume'], image):
+        raise InstallError('The existing Compose file differs from the guided installer layout; '
+                           'no custom changes were overwritten. Review it before updating.')
+    metadata['source'] = str(source)
+    return metadata
+
+
+def read_managed_installation():
+    if not INSTALL_ROOT.is_dir() or INSTALL_ROOT.is_symlink():
+        raise InstallError('The existing Chatter directory is missing or is a symlink; no update was made.')
+    config = INSTALL_ROOT / 'compose.yaml'
+    info = INSTALL_ROOT / 'install.json'
+    if any(p.is_symlink() or not p.is_file() for p in (config, info)):
+        raise InstallError('The existing Chatter Compose file or metadata is missing or unsafe.')
+    return managed_installation(info.read_text(), config.read_text())
+
+
+def inspect_managed_gateway(metadata):
+    result = run(['docker', 'ps', '-a', '--filter', f'label=com.docker.compose.project={PROJECT}',
+                  '--filter', 'label=com.docker.compose.service=gateway', '--format', '{{.ID}}'], capture=True)
+    ids = result.stdout.split()
+    if len(ids) != 1:
+        raise InstallError('Expected one existing guided Chatter gateway container; no update was made.')
+    container = json.loads(run(['docker', 'inspect', ids[0]], capture=True).stdout)[0]
+    mounts = [m for m in container.get('Mounts', []) if m.get('Destination') == '/data']
+    if len(mounts) != 1 or mounts[0].get('Type') != 'volume' or mounts[0].get('Name') != metadata['volume']:
+        raise InstallError('The running gateway data volume differs from its installation metadata.')
+    if not container.get('State', {}).get('Running'):
+        raise InstallError('The existing gateway is not running; inspect it before updating.')
+    if metadata['network'] not in container.get('NetworkSettings', {}).get('Networks', {}):
+        raise InstallError('The running gateway is not attached to its recorded CloudTAK network.')
+    image = container.get('Image', '')
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', image):
+        raise InstallError('Could not identify the existing gateway image safely.')
+    return image
+
+
+def compose_prefix(config):
+    return ['docker', 'compose', '--project-name', PROJECT, '--file', str(config)]
+
+
+def check_local_health():
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{HOST_PORT}/healthz', timeout=5) as response:
+            health = json.load(response)
+        if health.get('status') != 'ready':
+            raise InstallError('Gateway health check did not report ready.')
+    except (OSError, ValueError) as exc:
+        raise InstallError(f'Gateway health check failed: {exc}') from exc
+
+
+def copy_gateway_source(destination):
+    for relative in REQUIRED_FILES:
+        if relative == RUNTIME_TAR:
+            continue
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(PACKAGE_ROOT / relative, target)
+
+
+COPY_VERIFY_JS = r'''const fs=require('fs'),crypto=require('crypto'),path=require('path');
+function hash(p){let f=fs.openSync(p,'r'),h=crypto.createHash('sha256'),b=Buffer.alloc(65536),n;
+try{while((n=fs.readSync(f,b,0,b.length,null))>0)h.update(b.subarray(0,n));return h.digest('hex')}finally{fs.closeSync(f)}}
+function check(a,b){let x=fs.lstatSync(a),y=fs.lstatSync(b);
+if((x.mode&4095)!==(y.mode&4095)||x.uid!==y.uid||x.gid!==y.gid)throw Error('metadata mismatch');
+if(x.isSymbolicLink()){if(!y.isSymbolicLink()||fs.readlinkSync(a)!==fs.readlinkSync(b))throw Error('link mismatch');return}
+if(x.isDirectory()){if(!y.isDirectory())throw Error('directory mismatch');let aa=fs.readdirSync(a).sort(),bb=fs.readdirSync(b).sort();
+if(JSON.stringify(aa)!==JSON.stringify(bb))throw Error('entry mismatch');for(let n of aa)check(path.join(a,n),path.join(b,n));return}
+if(!x.isFile()||!y.isFile()||x.size!==y.size||hash(a)!==hash(b))throw Error('file mismatch')}
+try{check('/previous','/updated')}catch(e){console.error('Gateway data copy verification failed');process.exit(1)}'''
+
+
+def copy_and_verify_volume(previous_volume, updated_volume, previous_image):
+    """Copy a stopped gateway's volume, retaining the untouched original for rollback."""
+    common = ['docker', 'run', '--rm', '--network', 'none', '--read-only', '--user', '0:0',
+              '--cap-drop', 'ALL', '--cap-add', 'CHOWN', '--cap-add', 'DAC_OVERRIDE',
+              '--cap-add', 'FOWNER', '--security-opt', 'no-new-privileges:true']
+    old_mount = f'type=volume,source={previous_volume},target=/previous,readonly'
+    new_mount = f'type=volume,source={updated_volume},target=/updated'
+    run(common + ['--mount', old_mount, '--mount', new_mount, '--entrypoint', 'sh',
+                  previous_image, '-c', 'cp -a /previous/. /updated/'])
+    run(common + ['--mount', old_mount, '--mount', new_mount + ',readonly', '--entrypoint', 'node',
+                  previous_image, '-e', COPY_VERIFY_JS])
+
+
+def rollback_update(snapshot, journal_path):
+    """Restore the previous service and metadata without deleting either data volume."""
+    previous_config = snapshot / 'compose.yaml'
+    previous_info = snapshot / 'install.json'
+    if any(p.is_symlink() or not p.is_file() for p in (previous_config, previous_info)):
+        raise InstallError('The update recovery snapshot is missing or unsafe; inspect it manually.')
+    config_text, info_text = previous_config.read_text(), previous_info.read_text()
+    managed_installation(info_text, config_text)
+    atomic_write(INSTALL_ROOT / 'compose.yaml', config_text, 0o640)
+    atomic_write(INSTALL_ROOT / 'install.json', info_text, 0o600)
+    run(compose_prefix(INSTALL_ROOT / 'compose.yaml') + ['up', '-d', '--no-build', '--no-deps', '--wait', 'gateway'])
+    check_local_health()
+    journal_path.unlink()
+
+
+def recover_interrupted_update():
+    journal_path = INSTALL_ROOT / 'update-in-progress.json'
+    if not journal_path.exists() and not journal_path.is_symlink():
+        return False
+    if journal_path.is_symlink() or not journal_path.is_file():
+        raise InstallError('The update recovery record is unsafe; inspect it manually.')
+    try:
+        journal = json.loads(journal_path.read_text())
+        token = journal['id']
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise InstallError('The update recovery record is invalid; inspect it manually.') from exc
+    if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{16}', token):
+        raise InstallError('The update recovery record has an invalid identifier.')
+    snapshot = INSTALL_ROOT / 'rollbacks' / token
+    if snapshot.is_symlink() or snapshot.parent.is_symlink() or not snapshot.is_dir():
+        raise InstallError('The previous gateway recovery snapshot is missing or unsafe.')
+    print('\nA previous gateway update did not finish. The prior and replacement data volumes were retained.')
+    print('Restoring the prior gateway uses its data from before that update; the replacement volume is kept.')
+    if input('Type RESTORE to start the previous gateway, or press Enter to stop: ').strip() != 'RESTORE':
+        raise InstallError('Recovery was not approved; no new update was started.')
+    rollback_update(snapshot, journal_path)
+    print('The previous gateway was restored. Review its state before starting another update.')
+    return True
+
+
+def update_managed_installation(metadata, api, network):
+    if metadata['version'] == VERSION:
+        print(f'The gateway is already marked as version {VERSION}; no update was made.')
+        return
+    if network != metadata['network']:
+        raise InstallError('The selected CloudTAK network differs from the installed gateway network; '
+                           'review networking before updating.')
+    previous_image = inspect_managed_gateway(metadata)
+    print(f"\nUpdate the gateway from {metadata['version']} to {VERSION}.")
+    print('Voice will be interrupted briefly. The existing gateway data is copied and verified;')
+    print('the original Docker volume is retained as a point-in-time rollback. Caddy is not changed.')
+    print('Afterward, replace the CloudTAK plugin with the matching archive.')
+    if input('Type UPDATE to continue, or press Enter to cancel: ').strip() != 'UPDATE':
+        print('Cancelled before making changes.')
+        return
+    token = secrets.token_hex(8)
+    volume = 'chatter-runtime-update-' + token
+    image = f'chatter-runtime-gateway:{VERSION.lower()}-{token}'
+    if not re.fullmatch(r'chatter-runtime-gateway:[a-z0-9][a-z0-9_.-]{0,127}', image):
+        raise InstallError('The release version cannot be used as a Docker image tag.')
+    volumes = run(['docker', 'volume', 'ls', '--format', '{{.Name}}'], capture=True).stdout.splitlines()
+    if volume in volumes:
+        raise InstallError('The new data volume name already exists. Run the installer again.')
+    release = INSTALL_ROOT / 'releases' / f'{VERSION}-{token}'
+    snapshot = INSTALL_ROOT / 'rollbacks' / token
+    journal_path = INSTALL_ROOT / 'update-in-progress.json'
+    for parent in (release.parent, snapshot.parent):
+        if parent.is_symlink():
+            raise InstallError('The managed update directory is a symlink; no update was made.')
+        parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    release.mkdir(mode=0o700)
+    snapshot.mkdir(mode=0o700)
+    previous_config = (INSTALL_ROOT / 'compose.yaml').read_text()
+    previous_info = (INSTALL_ROOT / 'install.json').read_text()
+    atomic_write(snapshot / 'compose.yaml', previous_config, 0o600)
+    atomic_write(snapshot / 'install.json', previous_info, 0o600)
+    new_source = release / 'source'
+    copy_gateway_source(new_source)
+    staged_config = release / 'compose.yaml'
+    new_config = compose_text(new_source, network, volume, image)
+    atomic_write(staged_config, new_config, 0o600)
+    new_info = {'version': VERSION, 'volume': volume, 'network': network, 'api': api,
+                'source': str(new_source), 'image': image,
+                'previous_version': metadata['version'], 'previous_volume': metadata['volume'],
+                'rollback_id': token}
+    journal = {'id': token, 'previous_volume': metadata['volume'], 'updated_volume': volume,
+               'previous_version': metadata['version'], 'updated_version': VERSION}
+    atomic_write(journal_path, json.dumps(journal, indent=2) + '\n', 0o600)
+    old_stopped = False
+    try:
+        run(['docker', 'volume', 'create', volume], capture=True)
+        run(compose_prefix(staged_config) + ['config', '--quiet'])
+        run(compose_prefix(staged_config) + ['build', 'gateway'])
+        # Set before stopping: an interrupted or partially failed stop still needs recovery.
+        old_stopped = True
+        run(compose_prefix(INSTALL_ROOT / 'compose.yaml') + ['stop', 'gateway'])
+        copy_and_verify_volume(metadata['volume'], volume, previous_image)
+        run(compose_prefix(staged_config) + ['up', '-d', '--no-build', '--no-deps', '--wait', 'gateway'])
+        check_local_health()
+        atomic_write(INSTALL_ROOT / 'compose.yaml', new_config, 0o640)
+        atomic_write(INSTALL_ROOT / 'install.json', json.dumps(new_info, indent=2) + '\n', 0o600)
+        journal_path.unlink()
+    except (InstallError, OSError, KeyboardInterrupt, EOFError) as exc:
+        if old_stopped:
+            try:
+                rollback_update(snapshot, journal_path)
+            except (InstallError, OSError) as rollback_error:
+                raise InstallError('The update failed and automatic recovery did not complete. '
+                                   f'Both data volumes are retained; rerun this installer for recovery. {rollback_error}') from exc
+            raise InstallError(f'The update failed; the previous gateway was restored. '
+                               f'Both data volumes were retained. {exc}') from exc
+        if journal_path.exists():
+            journal_path.unlink()
+        raise InstallError(f'The update stopped before interrupting the previous gateway. '
+                           f'The original volume was not changed. {exc}') from exc
+    print(f'\nGateway {VERSION} started and its copied data passed verification.')
+    print(f'Current data volume: {volume}; retained prior volume: {metadata["volume"]}')
+    print(f'Recovery snapshot: {snapshot}')
+    print(f'Upload the matching plugin: {PACKAGE_ROOT / RUNTIME_TAR}')
+    print('A local health check does not prove sign-in or two-way audio; test both after updating.')
+
+
+def run_installer():
     print(f'Chatter runtime gateway installer {VERSION} (development build)')
     verify_package(PACKAGE_ROOT)
     run(['docker', 'info'], capture=True)
     run(['docker', 'compose', 'version'], capture=True)
+    if INSTALL_ROOT.exists() or INSTALL_ROOT.is_symlink():
+        if not INSTALL_ROOT.is_dir() or INSTALL_ROOT.is_symlink():
+            raise InstallError('The existing Chatter installation directory is unsafe; no update was made.')
+        if recover_interrupted_update():
+            return
     api, network = discover_api()
     print(f'CloudTAK API: {api}; selected Docker network: {network}')
     existing = run(['docker', 'ps', '-a', '--filter', f'label=com.docker.compose.project={PROJECT}',
                     '--format', '{{.ID}}'], capture=True).stdout.strip()
-    if existing or INSTALL_ROOT.exists() or INSTALL_ROOT.is_symlink():
-        raise InstallError(f'An installer project or {INSTALL_ROOT} already exists. '
-                           'This fresh installer will not overwrite or migrate existing data.')
+    if INSTALL_ROOT.exists():
+        metadata = read_managed_installation()
+        update_managed_installation(metadata, api, network)
+        return
+    if existing:
+        raise InstallError(f'An existing {PROJECT} project was found without {INSTALL_ROOT}; '
+                           'inspect it before installing. No gateway was changed.')
     if not port_is_free(HOST_PORT):
         raise InstallError(f'127.0.0.1:{HOST_PORT} is in use. Identify the listener before proceeding.')
     volume = 'chatter-runtime-fresh-' + secrets.token_hex(8)
@@ -275,27 +565,16 @@ def main():
         return
     INSTALL_ROOT.mkdir(mode=0o750)
     # Copy only files used to build, so the source package can subsequently be moved.
-    for relative in REQUIRED_FILES:
-        if relative == RUNTIME_TAR:
-            continue
-        destination = INSTALL_ROOT / 'source' / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(PACKAGE_ROOT / relative, destination)
+    copy_gateway_source(INSTALL_ROOT / 'source')
     config = INSTALL_ROOT / 'compose.yaml'
     config.write_text(compose_text(INSTALL_ROOT / 'source', network, volume))
     config.chmod(0o640)
     metadata = {'version': VERSION, 'volume': volume, 'network': network, 'api': api}
     (INSTALL_ROOT / 'install.json').write_text(json.dumps(metadata, indent=2) + '\n')
-    prefix = ['docker', 'compose', '--project-name', PROJECT, '--file', str(config)]
+    prefix = compose_prefix(config)
     run(prefix + ['config', '--quiet'])
     run(prefix + ['up', '-d', '--build', '--wait'])
-    try:
-        with urllib.request.urlopen(f'http://127.0.0.1:{HOST_PORT}/healthz', timeout=5) as response:
-            health = json.load(response)
-        if health.get('status') != 'ready':
-            raise InstallError('Gateway health check did not report ready.')
-    except (OSError, ValueError) as exc:
-        raise InstallError(f'Gateway health check failed: {exc}') from exc
+    check_local_health()
     print('\nGateway started and local health check passed.')
     probe = run(prefix + ['exec', '-T', 'gateway', 'node', '-e',
         'fetch(process.env.CLOUDTAK_API_ORIGIN+"/api/profile",{signal:AbortSignal.timeout(5000)})'
@@ -319,6 +598,13 @@ def main():
     print('then configure the MeshRelay host, port, fingerprint and sign-in methods in Chatter.')
     print('Local health is not a test of authentication or audio. Keep this data volume for updates.')
     print(f'Gateway logs: sudo docker compose -p {PROJECT} -f {config} logs --tail=100')
+
+
+def main():
+    if os.geteuid() != 0:
+        raise InstallError('Run as root: sudo python3 install.py')
+    with installer_lock():
+        run_installer()
 
 
 if __name__ == '__main__':
