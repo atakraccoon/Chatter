@@ -18,6 +18,11 @@ full dependency lockfile and license inventory are still needed. Do not publish
 artifacts from a different builder without repeating compatibility and notice
 checks. Never commit runtime artifacts or credentials to source history.
 
+In a successful GitHub Actions run, the `chatter-runtime-candidate` artifact
+contains the matching guided ZIP, plugin archive and checksums for private
+testing. CI artifacts expire and are not GitHub Release assets; verify the
+commit and remaining release gates before distributing them.
+
 ## Automated checks
 
 With the gateway's locked npm dependency installed and the runtime bundle built:
@@ -25,6 +30,7 @@ With the gateway's locked npm dependency installed and the runtime bundle built:
 ```sh
 npm ci --prefix gateway --ignore-scripts
 node --test gateway/test/*.test.mjs tests/*.test.mjs
+python3 scripts/package-runtime-guided.py
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 node runtime/verify-bundle.mjs
 ```

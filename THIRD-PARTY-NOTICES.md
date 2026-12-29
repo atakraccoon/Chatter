@@ -48,11 +48,22 @@ notices when redistributing them. A Docker build downloads its base image and
 inventory if an image is distributed.
 
 The developer manifests also name Vue (MIT), `@capacitor/preferences` (MIT),
-TypeScript (Apache-2.0), `vue-tsc` (MIT), `@tak-ps/plugin` (ISC),
-`@tak-ps/vue-tabler`, MapLibre GL JS and Vue Router. These are build or host
+TypeScript (Apache-2.0), `vue-tsc` (MIT), `@tak-ps/plugin` (ISC metadata),
+`@tak-ps/vue-tabler`, MapLibre GL JS (BSD-3-Clause) and Vue Router (MIT).
+Upstream license copies for the identifiable dependencies are in `licenses/`;
+verify them against the exact package versions selected for a release. These are build or host
 dependencies, not all copied into the offline runtime bundle. The `runtime`
 manifest has no complete local lockfile and the official build has not been
 reproduced in this environment. Verify the full resolved dependency tree,
 licenses, notices, provenance and compatibility for the **actual release
 build** before publishing; this inventory is not a certification that every
 transitive package is accounted for.
+
+**Unresolved license metadata:** At the time of this review,
+`@tak-ps/vue-tabler` upstream package metadata reports ISC while its repository
+`LICENSE` says MIT. The repository MIT text is included as found, not as a
+resolution of the conflict. Verify the exact resolved package and clarify its
+terms with the upstream maintainer before publishing a build that includes it.
+The current `@tak-ps/plugin` npm metadata says ISC, but its referenced source
+repository could not be verified in this review. Verify that package's shipped
+license and notices too.

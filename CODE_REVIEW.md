@@ -37,6 +37,8 @@ the beta is safe for production. Findings were reviewed against the local
    decoder. Confirm exact libopus, puff, compiler and build inputs, make the
    corresponding source available, and inventory the actual release builder's
    full resolved dependencies before claiming complete licensing coverage.
+   Upstream `@tak-ps/vue-tabler` metadata says ISC while its repository license
+   says MIT; confirm the exact package and obtain clarification as needed.
 4. **Medium — resource limits.** WebSocket upgrades occur before CloudTAK
    authentication. The code has payload limits and an initial-message timeout,
    but no global connection cap. Test concurrent use and set appropriate
@@ -72,7 +74,8 @@ See the PR or release notes for the exact test run. The first GitHub CloudTAK
 14.10 compatibility job failed because the host linter scanned the vendored
 decoder and Node files did not declare `process`. The candidate now keeps the
 vendored bytes in a text-named file and explicitly imports `process` in the
-affected Node files; the updated GitHub checks must verify the result.
+affected Node files; the subsequent GitHub run passed lint, type-check and build.
+Every further change still requires a fresh CI run.
 Unit tests use simulated
 services and a local WebSocket fixture; they do not establish production audio,
 load behavior, iOS/Android permissions, or the correctness of every security

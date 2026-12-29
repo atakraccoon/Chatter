@@ -4,6 +4,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -91,6 +92,21 @@ class InstallerTests(unittest.TestCase):
             (root / 'package-checksums.json').write_text(json.dumps(manifest))
             with self.assertRaises(installer.InstallError):
                 installer.verify_package(root)
+
+    def test_guided_archive_contains_matching_plugin_and_license_sources(self):
+        archive = SOURCE / 'runtime/dist' / f'chatter-guided-{installer.VERSION}.zip'
+        prefix = f'chatter-guided-{installer.VERSION}/'
+        with zipfile.ZipFile(archive) as packaged:
+            names = set(packaged.namelist())
+            for name in ('LICENSE', 'INSTALL.md', 'INFRATAK-CADDY.md', 'THIRD-PARTY-NOTICES.md',
+                         'licenses/ws-MIT.txt', 'runtime/vendor-src/puff/puff.c',
+                         'source/runtime/vendor-src/puff/puff.c', 'gateway/session-monitor.mjs'):
+                self.assertIn(prefix + name, names)
+            checksums = json.loads(packaged.read(prefix + 'package-checksums.json'))
+            for name, expected in checksums.items():
+                self.assertEqual(hashlib.sha256(packaged.read(prefix + name)).hexdigest(), expected)
+            script = packaged.read(prefix + 'install.py').decode()
+            self.assertIn(f"RUNTIME_HASH = '{checksums[installer.RUNTIME_TAR]}'", script)
 
     def test_dry_simulated_install_and_existing_install_refusal(self):
         with tempfile.TemporaryDirectory() as t:

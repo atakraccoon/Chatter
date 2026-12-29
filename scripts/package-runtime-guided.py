@@ -38,14 +38,13 @@ with tempfile.TemporaryDirectory(prefix='chatter-package-') as temp:
         marker, f'RUNTIME_HASH = {installer.RUNTIME_HASH!r}', 1
     ))
     (stage / 'package-checksums.json').write_text(json.dumps(hashes, indent=2) + '\n')
-    for name in ('LICENSE', 'COPYRIGHT', 'INSTALL.md', 'THIRD-PARTY-NOTICES.md', 'runtime/OPUS-NOTICES.md',
-                 'licenses/ws-MIT.txt', 'licenses/cloudtak-sample-MIT.txt',
-                 'licenses/simple-yenc-MIT.txt', 'licenses/puff-upstream.h',
-                 'licenses/web-worker-Apache-2.0.txt',
-                 'licenses/opus-decoder-upstream-package-lock.json'):
+    for name in ('LICENSE', 'COPYRIGHT', 'INSTALL.md', 'INFRATAK-CADDY.md',
+                 'THIRD-PARTY-NOTICES.md', 'runtime/OPUS-NOTICES.md'):
         dest = stage / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, dest)
+    shutil.copytree(root / 'licenses', stage / 'licenses')
+    shutil.copytree(root / 'runtime/vendor-src', stage / 'runtime/vendor-src')
     # Include the source used for the runtime bundle and the offline builder.
     # The repository's pinned upstream decoder sources are documented in the
     # notices; a release must also verify and supply the full upstream inputs.
