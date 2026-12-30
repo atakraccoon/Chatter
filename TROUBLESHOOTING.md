@@ -1,27 +1,25 @@
 # Chatter troubleshooting
 
 Start with the symptom below. These checks apply to the guided runtime
-installation in [INSTALL.md](INSTALL.md); older build-time and marketplace
-experiments can use different names and paths. This beta is not yet
-validated for every server or phone.
+installation in [INSTALL.md](INSTALL.md). Chatter is a beta and has not yet
+been validated on every server or phone.
 
 **Before sharing diagnostics:** remove passwords, tokens, cookies, guest invite
 URLs (including the part after `#`), private keys, authorization headers, and
 personal data. Do not post gateway data files or an unredacted browser HAR.
 
-## Administrator settings will not save on a fresh dev.8 gateway
+## Administrator settings do not save
 
-**Symptom:** A new dev.8 installation reports **“Add the MeshRelay /enroll
-URL before enabling organization sign-in”** when you select **Save Chatter
-settings**, even though the runtime UI does not show that option.
+Confirm that you are signed in as a CloudTAK **system administrator** and
+that the gateway is running. Check the message in the panel and the gateway
+logs below. A saved confirmation means the settings were stored; it does not
+confirm that the MeshRelay connection works.
 
-This was reproduced on a fresh dev.8 gateway: a hidden organization-sign-in
-setting defaults on while its enrollment URL is empty. It can block saving
-account or guest settings. The fix is included in dev.9 and later; use the
-matching gateway and plugin together when testing it. Keep the gateway volume
-and your configuration details; do not enable SSO or patch MeshRelay merely to
-work around this Chatter bug. If the message persists on a later version, record the
-gateway and plugin versions and report it to the Chatter maintainer.
+If an older development gateway asks for a MeshRelay enrollment URL even
+though organization sign-in is hidden, update to a matching current gateway
+and plugin. This issue was fixed before beta.2. Keep the gateway volume and
+its backup during the update. If the message persists, include the gateway and
+plugin versions in a bug report; do not include credentials or invitation URLs.
 
 ## Installer stops before the gateway starts
 
@@ -111,8 +109,8 @@ general troubleshooting step.
    **Admin → Plugins**. On the client, check **Settings → Plugins** and restart
    CloudTAK if prompted.
 2. After an update, a version label alone may not prove the new bundle is
-   running. An observed installation continued to run old code after an
-   in-place upload. Back up any CloudTAK plugin settings, remove the old
+   running. An in-place upload can leave old code running. Back up any
+   CloudTAK plugin settings, remove the old
    Chatter plugin record, upload the matching new archive, and enable it again
    on the client. Keep the gateway volumes.
 3. In Chatter, use **Reload connection options**. Ask a CloudTAK system
@@ -153,8 +151,8 @@ general troubleshooting step.
 4. Keep CloudTAK open during the test. Background audio, screen-off receive,
    and Bluetooth hardware PTT are not established capabilities of this build.
 5. If audio produces a `WebAssembly.compile()` content-security-policy error,
-   first verify the actual plugin bundle being executed. A previous test
-   showed a new version label while old code was still running. Capture the
+   first verify the actual plugin bundle being executed; a new version label
+   alone may not prove the new bundle is running. Capture the
    redacted error and versions; do not add `unsafe-eval` as a routine fix.
 
 The top of the panel reports connection and microphone status separately. If
@@ -177,30 +175,28 @@ remove either volume or the recovery snapshot while diagnosing a failure.
 
 ## MeshRelay self-enrollment or Authentik redirects fail
 
-Organization sign-in is hidden in this Chatter candidate. On one separate
-MeshRelay setup, the `/enroll` page's **Sign in to get your phone code** action
-posted to the same origin and then received a redirect to an Authentik origin;
-the browser blocked the redirect under `form-action 'self'`. Versions 4.20.0
-and 4.22.0 were observed in that test. This does not establish that every
-MeshRelay installation or Authentik configuration has the same problem.
+Organization sign-in is hidden in this Chatter beta. If MeshRelay's separate
+`/enroll` page fails when redirecting to an identity provider, check the browser
+console and the page's Content Security Policy (CSP). For example, a
+`form-action 'self'` policy can block a form submission that redirects to a
+different identity-provider origin. This has been observed with MeshRelay
+4.20.0 and 4.22.0; other versions and configurations may behave differently.
 
 Compare the page response's CSP and the first redirect's destination when
-diagnosing your own setup, and consult the installed MeshRelay version's
+diagnosing your setup, and consult the installed MeshRelay version's
 [self-enrollment documentation](https://github.com/RyanR3/MeshRelayServer/blob/v4.22.0/docs/SELF_ENROLL.md).
 Redact the redirect query, state, cookies, and one-time codes. Chatter's
 account and guest paths do not require patching MeshRelay's enrollment page.
 
 ## Repeated service-worker or location messages
 
-- **`No Service Worker available`:** In one CloudTAK 14.10 test, the message
-  came from a dedicated worker where `navigator.serviceWorker` was unavailable.
-  That observation does not prove every occurrence has the same cause. Record
-  the actual feature failure, worker context, and CloudTAK version before
-  changing service-worker or proxy settings.
+- **`No Service Worker available`:** This message can come from a dedicated
+  worker where `navigator.serviceWorker` is unavailable. A repeated message
+  alone does not establish that Chatter audio has failed. Record the affected
+  feature, worker context, and CloudTAK version before changing settings.
 - **Location error `2` / position unavailable:** This reports that the device's
   location provider could not provide a position. Check device and browser
-  location settings and whether other location-aware pages work. An observed
-  timing relationship to a proxy reload does not establish the cause.
+  location settings and whether other location-aware pages work.
 
 ## Ask for help
 

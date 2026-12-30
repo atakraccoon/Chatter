@@ -1,16 +1,16 @@
 # Install and update Chatter
 
-This guide walks through a guided development installation on an Ubuntu host
-where InfraTAK already runs CloudTAK, MeshRelayServer, Docker Compose, and
-systemd Caddy. It uses SSH and `sudo`; it is not a marketplace install.
-Chatter's runtime plugin is uploaded to CloudTAK. The installer adds a separate
-gateway and does not rebuild CloudTAK or modify MeshRelayServer.
+This guide covers installation on an Ubuntu host where InfraTAK already runs
+CloudTAK, MeshRelayServer, Docker Compose, and systemd Caddy. You'll use SSH
+and `sudo` for the gateway, then upload the runtime plugin in CloudTAK. The
+installer does not rebuild CloudTAK or modify MeshRelayServer. Chatter is not
+currently available through the TAK Portal Marketplace.
 
 For a shorter printable reference, see [Quick start (PDF)](docs/Chatter-Quick-Start.pdf).
 
-> **Testing status:** dev.8 has a confirmed fresh-install settings-save issue.
-> The fix is included in dev.9 and this beta; a fresh-server test is underway.
-> See [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
+> **Beta:** Installation, updates, and audio on stock mobile apps are still
+> being tested. Use a test environment and verify both directions of audio
+> before relying on Chatter for an event.
 
 ## 1. Gather what you need
 
@@ -45,8 +45,7 @@ before changing its Compose files.
 
 On your computer, download **`chatter-guided-VERSION.zip`** and
 **`SHA256SUMS`** from the same [GitHub release](https://github.com/atakraccoon/Chatter/releases).
-For a private draft, you must be signed in to an account with access to the
-repository. Public beta downloads are available from the release page.
+Choose the guided ZIP and checksum file from the same release.
 
 Copy both files to your VM using your normal file-transfer method. For example,
 replace `YOUR_SSH_HOST` with the SSH name or address you already use:
@@ -111,7 +110,7 @@ gateway responds; it does not prove MeshRelay sign-in or audio works.
    or enable Chatter, and restart the client if prompted.
 4. Open Chatter from the CloudTAK menu. Follow the
    [administrator guide](ADMIN-GUIDE.md) to configure the gateway before asking
-   users to sign in. The dev.8 issue noted above may block its first save.
+   users to sign in.
 
 The ZIP and plugin must come from the same release. A CloudTAK login is still
 required for each user, including people joining a MeshRelay guest event.
@@ -149,9 +148,10 @@ Caddy unchanged and retains the original volume and a recovery snapshot.
 
 After the gateway update, back up any CloudTAK plugin settings. Under **Admin →
 Plugins**, remove the old Chatter plugin record, upload the matching new
-`.tar.gz`, and re-enable Chatter on each client. In an observed test, uploading
-over the existing record changed the displayed version while the old code still
-ran. Do not delete either gateway volume when removing the plugin record.
+`.tar.gz`, and re-enable Chatter on each client. Removing the old record helps
+avoid a CloudTAK upload issue where the displayed version changes but the old
+code continues to run. Do not delete either gateway volume when removing the
+plugin record.
 
 If the update fails after stopping the old gateway, the installer attempts to
 restore it. If an update is interrupted or automatic recovery fails, rerun the
