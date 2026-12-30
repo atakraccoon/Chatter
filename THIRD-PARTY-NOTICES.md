@@ -4,7 +4,7 @@ Chatter's own original code is Copyright © 2026 Camden Bell (ATAK Raccoon)
 and is licensed under AGPL-3.0-only. Third-party code remains under its own
 license. Preserve the notices below when distributing the relevant artifacts.
 
-## Included or used to build the runtime candidate
+## Included in or used to build the runtime bundle
 
 | Component | Version / use | License and notice |
 | --- | --- | --- |
@@ -91,10 +91,9 @@ points to the original license files collected in the same directory. The
 inventory checker validates the package versions and notice checksums.
 
 The exact `opus-decoder` 0.7.12 and `@wasm-audio-decoders/common` 9.0.7 npm
-packages declare MIT but did not contain separate license files. The
-maintainer reviewed their upstream licensing and accepted those MIT terms for
-this release. The vendored bundle's author and copyright notice, and the MIT
-terms, are included in [runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md).
+packages declare MIT but did not contain separate license files. The vendored
+bundle's author and copyright notice, and the MIT terms, are included in
+[runtime/OPUS-NOTICES.md](runtime/OPUS-NOTICES.md).
 The inventory retains the factual record that the npm tarballs lacked separate
 license files.
 

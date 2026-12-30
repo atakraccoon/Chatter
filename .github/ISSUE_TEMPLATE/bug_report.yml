@@ -12,8 +12,8 @@ body:
   - type: input
     id: chatter-version
     attributes:
-      label: Chatter ref or version
-      description: Include the Git commit or release tag used to build CloudTAK.
+      label: Chatter plugin and gateway versions
+      description: Include both versions, or the Git commit if you built from source.
     validations:
       required: true
   - type: input
@@ -22,6 +22,12 @@ body:
       label: CloudTAK version
     validations:
       required: true
+  - type: input
+    id: meshrelay-version
+    attributes:
+      label: MeshRelayServer version
+    validations:
+      required: false
   - type: input
     id: browser-device
     attributes:
@@ -35,9 +41,8 @@ body:
       label: Sign-in method
       options:
         - MeshRelay username and password
-        - Authentik enrollment
         - Guest event
-        - Not applicable
+        - Other or not applicable
     validations:
       required: true
   - type: textarea

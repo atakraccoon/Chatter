@@ -125,7 +125,7 @@ def main():
                                  bottomMargin=0.65 * inch, title='Chatter quick start',
                                  author='Camden Bell (ATAK Raccoon)')
     story = page_title('CHATTER / GET STARTED', 'Install the gateway',
-                       f'Ubuntu + InfraTAK  |  {escape(VERSION)}  |  Public beta; testing underway')
+                       f'Ubuntu + InfraTAK  |  {escape(VERSION)}  |  Beta; testing underway')
     story += [
         callout('<b>Before you begin:</b> CloudTAK, MeshRelayServer, Docker Compose and '
                 'systemd Caddy should already work on the same host. You need a CloudTAK '
@@ -176,9 +176,8 @@ sudo python3 "$CH_DIR/chatter-guided-${CH_VERSION}/install.py"'''),
         ]),
         P('Select <b>Save Chatter settings</b>. Each user still signs in to CloudTAK, '
           'including guest-event users. Organization/Authentik sign-in is hidden in this beta.', 'small'),
-        callout('<b>Version note:</b> A fresh dev.8 gateway can reject the first settings '
-                'save with an enrollment-URL message. The fix is in dev.9 and this beta; '
-                'clean-server testing is underway.', AMBER),
+        callout('<b>Check your connection:</b> Saving settings confirms that they were '
+                'stored. It does not confirm that MeshRelay sign-in or audio works.', AMBER),
         P('5  Test two-way audio', 'heading'),
         P('Sign in to Chatter, select <b>Enable microphone and speaker</b>, allow '
           'permission, and choose a channel. From a second device on the same permitted '
@@ -196,7 +195,8 @@ sudo python3 "$CH_DIR/chatter-guided-${CH_VERSION}/install.py"'''),
           'briefly interrupted.'),
         P('In CloudTAK, back up any plugin settings, remove the old Chatter plugin '
           'record, upload the matching new archive, and enable it on each client. '
-          'A version label alone did not reliably prove new code was running in one test.'),
+          'Removing the old record helps avoid a CloudTAK upload issue that can leave '
+          'the old plugin code running.'),
         P('When something goes wrong', 'heading'),
         table([
             ('Installer stops', 'Check Docker, Compose, the CloudTAK network, available disk and the exact installer message. Do not delete volumes to clear an error.'),
@@ -216,7 +216,7 @@ curl -i https://YOUR_CLOUDTAK_HOST/chatter/healthz'''),
         Spacer(1, 6),
         P('Full installation, administration, user and troubleshooting guides: '
           '<link href="https://github.com/atakraccoon/Chatter" color="#285bbb">'
-          'github.com/atakraccoon/Chatter</link> (open the README for the tested branch).', 'small'),
+          'github.com/atakraccoon/Chatter</link> (start with the README).', 'small'),
     ]
     document.build(story, onFirstPage=footer, onLaterPages=footer)
     print(OUTPUT)

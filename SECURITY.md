@@ -2,8 +2,7 @@
 
 Do not report a suspected vulnerability in a public issue. Use GitHub's
 **Report a vulnerability** option on the repository's **Security** tab so the
-report stays private. The repository owner must enable private vulnerability
-reporting in the repository's security settings before this option is available.
+report stays private.
 
 Please do not include passwords, access tokens, session cookies, guest-event
 invite URLs, private keys, or unredacted authentication logs in any public

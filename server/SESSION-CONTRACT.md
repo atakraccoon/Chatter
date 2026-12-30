@@ -1,6 +1,6 @@
 # Runtime sign-in and voice session contract
 
-This describes the current development candidate. For operational steps, see
+This describes the current beta. For operational steps, see
 the [administrator guide](../ADMIN-GUIDE.md) and
 [user guide](../USER-GUIDE.md). Actual behavior must still be tested with the
 target CloudTAK, MeshRelay, browser, and mobile app versions.

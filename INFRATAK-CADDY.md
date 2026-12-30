@@ -1,6 +1,6 @@
 # Connect the Chatter gateway through InfraTAK Caddy
 
-This development guide applies to an InfraTAK host with systemd Caddy and the
+This guide applies to an InfraTAK host with systemd Caddy and the
 Chatter gateway on the same machine. It uses InfraTAK's per-site include hook,
 so the route can survive Caddyfile regeneration. Chatter does not modify Caddy
 without the operator choosing to do so.
@@ -99,9 +99,5 @@ Then upload the matching Chatter runtime bundle and configure MeshRelay in
 Chatter's [administrator settings](ADMIN-GUIDE.md). If a check fails, see
 [Troubleshooting](TROUBLESHOOTING.md).
 
-## Future Marketplace installation
-
-The intended TAK Portal CloudTAK Marketplace integration should show this
-route and allow the operator to explicitly approve any proxy change. It is not
-yet a live Marketplace install and must not silently edit Caddy. See the
-[project README](README.md) for the current installation path.
+Chatter is not currently available through the TAK Portal Marketplace. For the
+supported installation path, see the [installation guide](INSTALL.md).

@@ -4,11 +4,6 @@ Use this guide after the gateway and runtime plugin are installed. Chatter
 settings belong to the gateway and apply to everyone using it. You do not need
 to change MeshRelayServer or rebuild CloudTAK to configure them.
 
-> **dev.8 fresh-install issue:** The first settings save can fail with an
-> enrollment-URL message even though that option is hidden. See
-> [Troubleshooting](TROUBLESHOOTING.md#administrator-settings-will-not-save-on-a-fresh-dev8-gateway).
-> The fix is included in dev.9 and later. Keep your gateway data when updating.
-
 ## Open the settings
 
 1. Sign in to CloudTAK as a **system administrator**, enable Chatter under
