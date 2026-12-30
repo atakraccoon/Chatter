@@ -111,7 +111,8 @@ For a **fresh installation**:
    Caddy configuration and reloads Caddy. Otherwise, follow the
    [Caddy route guide](INFRATAK-CADDY.md) or ask your proxy administrator.
 4. If you plan to use guest events, answer `y` when offered the guest
-   WebSocket route. Enter the **MeshRelay dashboard hostname**, review the
+   WebSocket route. Enter the **hostname used in the MeshRelay guest link**
+   (usually the dashboard hostname), review the
    proposed `GET /ws/guest` rule, and type `ADD GUEST ROUTE` to approve it.
    This bypasses the proxy login for that endpoint only; MeshRelay must still
    validate the guest invitation. The dashboard remains protected. The
@@ -166,7 +167,7 @@ sudo python3 "$CH_INSTALL_DIR/chatter-guided-${CH_VERSION}/install.py" --guest-r
 ```
 
 This option does not update the gateway, plugin, or data volume. It still asks
-for the MeshRelay hostname and explicit confirmation before adding the route.
+for the guest link's MeshRelay hostname and explicit confirmation before adding the route.
 See the [Caddy guide](INFRATAK-CADDY.md#meshrelay-guest-websocket-route)
 for supported layouts, security details, and manual configuration.
 

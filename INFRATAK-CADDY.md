@@ -19,7 +19,8 @@ the guest invitation must still be validated. It strips incoming Authentik
 headers. It does not bypass login for the dashboard or other paths. Do not use
 a wildcard route or expose port 8187 to the internet.
 
-For a manual setup, first check the MeshRelay site hook and existing includes in
+Use the hostname in the guest invitation URL, which is usually the MeshRelay
+dashboard hostname. For a manual setup, first check its site hook and existing includes in
 InfraTAK's Caddy SSL page. For `meshrelay.example.org`, add a new readable
 file `/etc/caddy/sites.d/meshrelay.example.org/20-chatter-guest-ws.caddy`:
 

@@ -147,7 +147,7 @@ can connect. Do not paste invitation links, redirect queries, or cookies into
 an issue.
 
 On a recognized same-host InfraTAK installation, run the current guided
-installer with `--guest-route-only`, choose the MeshRelay hostname, and review
+installer with `--guest-route-only`, choose the hostname in the MeshRelay guest link, and review
 and approve the narrow guest route. See the [installation guide](INSTALL.md#configure-guest-routing-without-updating-the-gateway)
 and [Caddy guide](INFRATAK-CADDY.md#meshrelay-guest-websocket-route). After
 reloading Caddy, test a guest connection and audio in both directions and check

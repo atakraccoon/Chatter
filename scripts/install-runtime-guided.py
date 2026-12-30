@@ -363,7 +363,7 @@ def offer_guest_route():
     if input('Configure or check the guest WebSocket route now? [y/N]: ').strip().lower() not in ('y', 'yes'):
         print('Skipped. You can run the installer later with --guest-route-only.')
         return
-    host = input('MeshRelay dashboard hostname (for example meshrelay.example.org): ').strip()
+    host = input('MeshRelay hostname used in guest links (for example meshrelay.example.org): ').strip()
     try:
         caddy_guest_change(host)
     except InstallError as exc:
