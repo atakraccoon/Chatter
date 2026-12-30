@@ -152,7 +152,7 @@ class InstallerTests(unittest.TestCase):
                  mock.patch.object(installer, 'port_is_free', return_value=True), \
                  mock.patch.object(installer, 'run', side_effect=fake_run), \
                  mock.patch.object(installer.urllib.request, 'urlopen', return_value=Response()), \
-                 mock.patch('builtins.input', side_effect=['y', 'n']):
+                 mock.patch('builtins.input', side_effect=['y', 'n', 'n', 'n']):
                 installer.main()
                 metadata = json.loads((install_dir / 'install.json').read_text())
                 self.assertTrue(metadata['volume'].startswith('chatter-runtime-fresh-'))
@@ -234,6 +234,85 @@ class InstallerTests(unittest.TestCase):
                 with self.assertRaises(installer.InstallError):
                     installer.caddy_change('map.example.org')
                 self.assertEqual(old.read_text(), 'handle /chatter/* {\n}\n')
+
+
+class GuestCaddyTests(unittest.TestCase):
+    def context(self, root):
+        sites = root / 'sites.d'
+        caddyfile = root / 'Caddyfile'
+        caddyfile.write_text('meshrelay.example.org {\n'
+                             f'    import {sites}/meshrelay.example.org/*.caddy\n'
+                             '    route {\n'
+                             '        forward_auth 127.0.0.1:9090\n'
+                             '        reverse_proxy 127.0.0.1:8187\n'
+                             '    }\n}\n')
+        return caddyfile, sites
+
+    def run_case(self, root, answers, fail=None):
+        caddyfile, sites = self.context(root)
+        calls = []
+        def fake_run(args, **kwargs):
+            calls.append(args)
+            bad = (fail == 'validate' and args[0] == 'caddy') or (
+                fail == 'reload' and args[:2] == ['systemctl', 'reload']
+                and sum(c[:2] == ['systemctl', 'reload'] for c in calls) == 1)
+            return subprocess.CompletedProcess(args, int(bad), '', '')
+        return (mock.patch.object(installer, 'CADDYFILE', caddyfile),
+                mock.patch.object(installer, 'SITES_ROOT', sites),
+                mock.patch.object(installer.shutil, 'which', return_value='/usr/bin/caddy'),
+                mock.patch.object(installer, 'run', side_effect=fake_run),
+                mock.patch('builtins.input', side_effect=answers), sites, calls)
+
+    def test_guest_route_requires_confirmation_and_preserves_other_files(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            a, b, c, d, e, sites, calls = self.run_case(root, ['', 'ADD GUEST ROUTE'])
+            with a, b, c, d, e:
+                self.assertFalse(installer.caddy_guest_change('meshrelay.example.org'))
+                self.assertFalse(sites.exists())
+                self.assertTrue(installer.caddy_guest_change('meshrelay.example.org'))
+                path = sites / 'meshrelay.example.org/20-chatter-guest-ws.caddy'
+                self.assertEqual(path.read_text(), installer.GUEST_SNIPPET)
+                self.assertTrue(installer.caddy_guest_change('meshrelay.example.org'))
+                self.assertEqual(sum(call[:2] == ['systemctl', 'reload'] for call in calls), 1)
+
+    def test_guest_route_rolls_back_validation_and_reload_failure(self):
+        for failure in ('validate', 'reload'):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as t:
+                a, b, c, d, e, sites, calls = self.run_case(Path(t), ['ADD GUEST ROUTE'], failure)
+                with a, b, c, d, e:
+                    with self.assertRaises(installer.InstallError):
+                        installer.caddy_guest_change('meshrelay.example.org')
+                    self.assertFalse((sites / 'meshrelay.example.org/20-chatter-guest-ws.caddy').exists())
+                    self.assertEqual(sum(call[:2] == ['systemctl', 'reload'] for call in calls),
+                                     2 if failure == 'reload' else 0)
+
+    def test_existing_or_unrecognized_guest_routes_are_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            a, b, c, d, e, sites, calls = self.run_case(root, [])
+            site = sites / 'meshrelay.example.org'
+            site.mkdir(parents=True)
+            existing = site / 'custom.caddy'
+            existing.write_text('handle /ws/guest {\n}\n')
+            with a, b, c, d, e:
+                with self.assertRaises(installer.InstallError):
+                    installer.caddy_guest_change('meshrelay.example.org')
+                self.assertEqual(existing.read_text(), 'handle /ws/guest {\n}\n')
+                with self.assertRaises(installer.InstallError):
+                    installer.caddy_guest_change('other.example.org')
+
+    def test_guest_route_only_does_not_install_or_update_gateway(self):
+        with tempfile.TemporaryDirectory() as t, \
+             mock.patch.object(installer, 'LOCK_PATH', Path(t) / 'lock'), \
+             mock.patch.object(installer.os, 'geteuid', return_value=0), \
+             mock.patch.object(installer, 'verify_package') as verify, \
+             mock.patch.object(installer, 'offer_guest_route') as offer, \
+             mock.patch.object(installer, 'run_installer') as full:
+            installer.main(['--guest-route-only'])
+            verify.assert_called_once()
+            offer.assert_called_once()
+            full.assert_not_called()
 
 
 class ManagedUpdateTests(unittest.TestCase):

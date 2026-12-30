@@ -18,8 +18,8 @@ to change MeshRelayServer or rebuild CloudTAK to configure them.
 
 | Setting | What to enter | What users see |
 | --- | --- | --- |
-| **MeshRelay host** | A host name that the **gateway container** can resolve and reach, such as `relay.example.org`. Enter only the host: no `https://`, port, or path. | Account users connect to this server. `127.0.0.1` inside a normal container means that container, not the VM host. |
-| **UDP port** | MeshRelay's voice port, from 1 to 65535. The default shown by Chatter is `5000`; use your server's actual port. | Account voice uses this UDP destination from the gateway. |
+| **MeshRelay host** | Take the hostname from your MeshRelay dashboard URL: for `https://meshrelay.example.org`, enter `meshrelay.example.org`. It must resolve and be reachable from the **gateway container**. Enter no scheme, port, or path. | Account users connect to this server. `127.0.0.1` inside a normal container means that container, not the VM host. |
+| **UDP port** | MeshRelay's voice port, from 1 to 65535. InfraTAK and MeshRelay use UDP `5000` by default; use your server's configured port if different. | Account voice uses this UDP destination from the gateway. |
 | **Server fingerprint** | The MeshRelay voice-server identity fingerprint: 64 hexadecimal characters. Verify it with the MeshRelay administrator through a trusted channel. Spaces are removed, but do not include colons. | Chatter uses it to check the server identity before an account connection. This is not the HTTPS website certificate fingerprint. |
 
 For account sign-in, the gateway must be able to reach the chosen host and UDP
@@ -27,9 +27,13 @@ port. Guest events instead use the HTTPS host in each invitation URL. A gateway
 health check alone does not test either connection. If the host, port, or
 fingerprint changes, saved MeshRelay devices may need to sign in again.
 
-The exact location of the voice fingerprint in MeshRelay can differ by version.
-Ask the MeshRelay administrator for the **server key fingerprint** and verify
-it independently; do not share or copy the server's private key.
+In MeshRelayServer v4.22.0, a MeshRelay administrator can open **Users**,
+select **QR Code** for a user, and find **Server key fingerprint** in the
+setup details. Copy only the 64 hexadecimal fingerprint characters into
+Chatter; spaces are fine. Verify it independently with your server
+administrator. The QR code and any enrollment token are sensitive; do not
+share them publicly. Controls can differ by version. Do not copy or publish
+the server's private key.
 
 ## Callsign source
 
@@ -54,7 +58,10 @@ must be permitted to use the intended MeshRelay channels.
 
 ### Guest events
 
-1. In MeshRelay, create a guest event with a **web/browser guest link**. Copy
+1. In the MeshRelay dashboard, open **Guest Events → + Create Event** and
+   select **Web browser guests (no app)** and permitted channels. After
+   creating it, copy the web page link shown (or open the event's web QR
+   details). Copy
    the complete HTTPS invitation link, including the part after `#`. The
    [MeshRelay web guest guide](https://github.com/RyanR3/MeshRelayServer/blob/v4.22.0/docs/WEB_GUESTS.md)
    describes this feature for MeshRelayServer v4.22.0; check your installed
@@ -65,6 +72,8 @@ must be permitted to use the intended MeshRelay channels.
    actual invitation token; a dashboard URL or app QR is not the web link.
 3. Add up to 20 events, then select **Save Chatter settings**. At least one
    valid event must be present for guest sign-in to be available.
+
+If the web guest link works in a browser but Chatter cannot connect, the gateway may be redirected to proxy sign-in. See the [guest WebSocket troubleshooting](TROUBLESHOOTING.md#guest-link-works-in-a-browser-but-chatter-cannot-connect).
 
 Users see the display names in **Join a guest event**. They still sign in to
 CloudTAK first; they do not need a MeshRelay account for that event. The

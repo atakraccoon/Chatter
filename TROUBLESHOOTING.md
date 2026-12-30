@@ -137,6 +137,25 @@ general troubleshooting step.
   safety limit. Wait briefly and retry; if it persists, inspect gateway logs
   and review proxy protections with your server administrator.
 
+## Guest link works in a browser but Chatter cannot connect
+
+A browser may have an existing Authentik session while the gateway does not.
+If the guest WebSocket request gets **HTTP 302** to an identity-provider
+sign-in page, the reverse proxy is intercepting the connection before it
+reaches MeshRelay. A working browser link alone does not prove the gateway
+can connect. Do not paste invitation links, redirect queries, or cookies into
+an issue.
+
+On a recognized same-host InfraTAK installation, run the current guided
+installer with `--guest-route-only`, choose the MeshRelay hostname, and review
+and approve the narrow guest route. See the [installation guide](INSTALL.md#configure-guest-routing-without-updating-the-gateway)
+and [Caddy guide](INFRATAK-CADDY.md#meshrelay-guest-websocket-route). After
+reloading Caddy, test a guest connection and audio in both directions and check
+that the dashboard still requires sign-in. An HTTP 101 WebSocket upgrade shows
+the proxy reached a WebSocket endpoint; it does not prove invitation or audio
+success. Other redirects, TLS failures, unsupported layouts, and authorization
+errors need separate diagnosis.
+
 ## Microphone, PTT, or speaker does not work
 
 1. On each device, confirm Chatter is connected and on the same authorized

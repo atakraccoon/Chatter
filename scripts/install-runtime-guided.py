@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 from contextlib import contextmanager
 
-VERSION = '0.3.0-beta.2'
+VERSION = '0.3.0-beta.3'
 PROJECT = 'chatter-runtime-gateway'
 INSTALL_ROOT = Path('/var/lib/cloudtak-chatter-runtime')
 PACKAGE_ROOT = Path(__file__).resolve().parent
@@ -39,6 +39,9 @@ REQUIRED_FILES = (
     'public/chatter/ptt-audio-worklet.js', RUNTIME_TAR,
 )
 SNIPPET = '@chatterGateway path /chatter /chatter/*\nhandle @chatterGateway {\n    reverse_proxy 127.0.0.1:8782\n}\n'
+GUEST_SNIPPET = ('@chatterGuestWebsocket {\n    method GET\n    path /ws/guest\n}\n\n'
+                 'handle @chatterGuestWebsocket {\n    request_header -X-Authentik-*\n'
+                 '    reverse_proxy 127.0.0.1:8187\n}\n')
 
 
 class InstallError(Exception):
@@ -269,6 +272,105 @@ def caddy_change(host):
     return True
 
 
+def caddy_guest_change(host):
+    """Add the narrow guest WebSocket bypass to a recognized InfraTAK site."""
+    if not caddy_hostname(host):
+        raise InstallError('Enter the MeshRelay hostname only, for example meshrelay.example.org.')
+    if not CADDYFILE.is_file() or not shutil.which('caddy') or not shutil.which('systemctl'):
+        raise InstallError('A host-managed systemd Caddy installation was not found.')
+    if run(['systemctl', 'is-active', '--quiet', 'caddy'], check=False).returncode:
+        raise InstallError('Caddy is not active; no file was changed.')
+    if run(['systemctl', 'is-active', '--quiet', 'ptt-server.service'], check=False).returncode:
+        raise InstallError('The InfraTAK MeshRelay service is not active; no file was changed.')
+    site_dir = SITES_ROOT / host
+    if SITES_ROOT.is_symlink() or site_dir.is_symlink():
+        raise InstallError('The Caddy site path is a symlink; no file was changed.')
+    text = CADDYFILE.read_text()
+    # Only modify a recognizable generated InfraTAK site, never a similarly
+    # named import in some other site's configuration.
+    lines = text.splitlines()
+    starts = [i for i, line in enumerate(lines) if line == f'{host} {{']
+    if len(starts) != 1:
+        raise InstallError('Could not identify exactly one generated MeshRelay site; no file was changed.')
+    end = next((i for i in range(starts[0] + 1, len(lines)) if lines[i] == '}'), None)
+    if end is None:
+        raise InstallError('Could not identify the end of the MeshRelay site; no file was changed.')
+    site = '\n'.join(lines[starts[0]:end + 1])
+    expected = f'import {site_dir}/*.caddy'
+    if (site.count(expected) != 1 or 'reverse_proxy 127.0.0.1:8187' not in site
+            or 'forward_auth 127.0.0.1:9090' not in site or '\n    route {' not in site):
+        raise InstallError('This MeshRelay site does not match the supported InfraTAK layout. '
+                           'Ask the proxy administrator to review INFRATAK-CADDY.md; no file was changed.')
+    if '/ws/guest' in site or '@chatterGuestWebsocket' in site:
+        raise InstallError('The generated site already mentions the guest route; review it before changing Caddy.')
+    destination = site_dir / '20-chatter-guest-ws.caddy'
+    if site_dir.is_dir():
+        for existing in site_dir.glob('*.caddy'):
+            if existing.is_symlink():
+                raise InstallError(f'A Caddy include is a symlink: {existing}; review it before proceeding.')
+            if existing.is_file():
+                content = existing.read_text()
+                if existing == destination and content == GUEST_SNIPPET:
+                    print('The Chatter guest route is already installed. Test a guest connection to verify it.')
+                    return True
+                if '/ws/guest' in content or '@chatterGuestWebsocket' in content:
+                    raise InstallError(f'A guest WebSocket route may already exist in {existing}. '
+                                       'Review it; no Caddy file was changed.')
+    print('\nProposed new Caddy file:', destination)
+    print(GUEST_SNIPPET)
+    print('This permits unauthenticated GET requests only to /ws/guest; MeshRelay must still validate')
+    print('the guest invitation. The MeshRelay dashboard remains protected by the existing sign-in.')
+    print('Caddy will be validated and reloaded; no existing file will be overwritten.')
+    if input('Type ADD GUEST ROUTE to approve, or press Enter to skip: ').strip() != 'ADD GUEST ROUTE':
+        print('Guest route skipped. Guest events may require a proxy change before they work.')
+        return False
+    site_dir.mkdir(parents=True, mode=0o755, exist_ok=True)
+    try:
+        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o644)
+    except FileExistsError as exc:
+        raise InstallError(f'{destination} already exists; it was not overwritten.') from exc
+    written = os.fstat(fd)
+    reload_attempted = False
+    try:
+        with os.fdopen(fd, 'w') as handle:
+            handle.write(GUEST_SNIPPET)
+        os.chmod(destination, 0o644)
+        if run(['caddy', 'validate', '--config', str(CADDYFILE)], check=False).returncode:
+            raise InstallError('Caddy validation failed; Caddy was not reloaded.')
+        reload_attempted = True
+        if run(['systemctl', 'reload', 'caddy'], check=False).returncode:
+            raise InstallError('Caddy reload failed.')
+    except BaseException as exc:
+        try:
+            current = destination.lstat()
+            if (current.st_dev, current.st_ino) != (written.st_dev, written.st_ino):
+                raise InstallError(f'Caddy include changed concurrently; inspect {destination} manually.') from exc
+            destination.unlink()
+        except FileNotFoundError:
+            pass
+        if reload_attempted and run(['systemctl', 'reload', 'caddy'], check=False).returncode:
+            raise InstallError('Guest route removed, but the original configuration reload failed; '
+                               'inspect Caddy immediately.') from exc
+        if isinstance(exc, (InstallError, OSError)):
+            raise InstallError(f'{exc} The newly created guest include was removed.') from exc
+        raise
+    print('Guest WebSocket route installed and Caddy reloaded. Test guest audio end to end.')
+    return True
+
+
+def offer_guest_route():
+    print('\nGuest events may need an InfraTAK Caddy route so the gateway can reach MeshRelay.')
+    if input('Configure or check the guest WebSocket route now? [y/N]: ').strip().lower() not in ('y', 'yes'):
+        print('Skipped. You can run the installer later with --guest-route-only.')
+        return
+    host = input('MeshRelay dashboard hostname (for example meshrelay.example.org): ').strip()
+    try:
+        caddy_guest_change(host)
+    except InstallError as exc:
+        print(f'Guest route was not configured automatically: {exc}', file=sys.stderr)
+        print('See INFRATAK-CADDY.md and TROUBLESHOOTING.md before changing the proxy.')
+
+
 def atomic_write(path, data, mode=0o600):
     """Replace a managed file without leaving a partially written file."""
     temp = path.with_name(f'.{path.name}.{secrets.token_hex(8)}.tmp')
@@ -457,7 +559,7 @@ def recover_interrupted_update():
 def update_managed_installation(metadata, api, network):
     if metadata['version'] == VERSION:
         print(f'The gateway is already marked as version {VERSION}; no update was made.')
-        return
+        return True
     if network != metadata['network']:
         raise InstallError('The selected CloudTAK network differs from the installed gateway network; '
                            'review networking before updating.')
@@ -468,7 +570,7 @@ def update_managed_installation(metadata, api, network):
     print('Afterward, replace the CloudTAK plugin with the matching archive.')
     if input('Type UPDATE to continue, or press Enter to cancel: ').strip() != 'UPDATE':
         print('Cancelled before making changes.')
-        return
+        return False
     token = secrets.token_hex(8)
     volume = 'chatter-runtime-update-' + token
     image = f'chatter-runtime-gateway:{VERSION.lower()}-{token}'
@@ -538,6 +640,7 @@ def update_managed_installation(metadata, api, network):
     print(f'Recovery snapshot: {snapshot}')
     print(f'Upload the matching plugin: {PACKAGE_ROOT / RUNTIME_TAR}')
     print('A local health check does not prove sign-in or two-way audio; test both after updating.')
+    return True
 
 
 def run_installer():
@@ -556,7 +659,8 @@ def run_installer():
                     '--format', '{{.ID}}'], capture=True).stdout.strip()
     if INSTALL_ROOT.exists():
         metadata = read_managed_installation()
-        update_managed_installation(metadata, api, network)
+        if update_managed_installation(metadata, api, network):
+            offer_guest_route()
         return
     if existing:
         raise InstallError(f'An existing {PROJECT} project was found without {INSTALL_ROOT}; '
@@ -603,22 +707,29 @@ def run_installer():
             caddy_change(host)
         except InstallError as exc:
             print(f'Caddy was not configured automatically: {exc}', file=sys.stderr)
+    offer_guest_route()
     print('\nNext: upload the bundled plugin in CloudTAK Admin > Plugins, enable it on the client,')
     print('then configure the MeshRelay host, port, fingerprint and sign-in methods in Chatter.')
     print('Local health is not a test of authentication or audio. Keep this data volume for updates.')
     print(f'Gateway logs: sudo docker compose -p {PROJECT} -f {config} logs --tail=100')
 
 
-def main():
+def main(args=()):
     if os.geteuid() != 0:
         raise InstallError('Run as root: sudo python3 install.py')
+    if list(args) not in ([], ['--guest-route-only']):
+        raise InstallError('Usage: sudo python3 install.py [--guest-route-only]')
     with installer_lock():
-        run_installer()
+        if args:
+            verify_package(PACKAGE_ROOT)
+            offer_guest_route()
+        else:
+            run_installer()
 
 
 if __name__ == '__main__':
     try:
-        main()
+        main(sys.argv[1:])
     except (InstallError, OSError, json.JSONDecodeError, KeyboardInterrupt, EOFError) as exc:
         print(f'\nInstaller stopped: {exc}', file=sys.stderr)
         print('Existing CloudTAK and MeshRelay were not rebuilt or modified by this installer.', file=sys.stderr)

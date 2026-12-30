@@ -51,9 +51,24 @@ Copy both files to your VM using your normal file-transfer method. For example,
 replace `YOUR_SSH_HOST` with the SSH name or address you already use:
 
 ```sh
-scp ~/Downloads/chatter-guided-0.3.0-beta.2.zip ~/Downloads/SHA256SUMS \
+scp ~/Downloads/chatter-guided-0.3.0-beta.3.zip ~/Downloads/SHA256SUMS \
   ubuntu@YOUR_SSH_HOST:~/
 ```
+
+If your server is reachable only through an SSH jump host, run these **on your
+computer** instead. Replace both usernames and addresses with your own; the
+addresses here are examples. The optional `-L` forwards local port 5001 to
+port 5001 on the destination host if you need to reach a service there. It is
+not required for the Chatter installer.
+
+```sh
+scp -J jumpuser@203.0.113.10 ~/Downloads/chatter-guided-0.3.0-beta.3.zip \
+  ~/Downloads/SHA256SUMS ubuntu@10.0.0.25:~/
+ssh -J jumpuser@203.0.113.10 -L 5001:127.0.0.1:5001 ubuntu@10.0.0.25
+```
+
+Your SSH keys or other authentication must allow access to both hosts. You can
+omit `-L 5001:127.0.0.1:5001` when you do not need the tunnel.
 
 On the VM, run the following. Change the version to match the file you
 downloaded. The variable is used again in the next step, so keep this SSH
@@ -61,7 +76,7 @@ session open.
 
 ```sh
 cd ~
-CH_VERSION="0.3.0-beta.2"
+CH_VERSION="0.3.0-beta.3"
 CH_ZIP="chatter-guided-${CH_VERSION}.zip"
 sha256sum "$CH_ZIP"
 cat SHA256SUMS
@@ -95,6 +110,13 @@ For a **fresh installation**:
    Type `ADD ROUTE` only if it is correct. The installer validates the full
    Caddy configuration and reloads Caddy. Otherwise, follow the
    [Caddy route guide](INFRATAK-CADDY.md) or ask your proxy administrator.
+4. If you plan to use guest events, answer `y` when offered the guest
+   WebSocket route. Enter the **MeshRelay dashboard hostname**, review the
+   proposed `GET /ws/guest` rule, and type `ADD GUEST ROUTE` to approve it.
+   This bypasses the proxy login for that endpoint only; MeshRelay must still
+   validate the guest invitation. The dashboard remains protected. The
+   installer checks the InfraTAK layout, validates Caddy and reloads it. If an
+   existing guest rule is found, it leaves it alone for review.
 
 The gateway data volume stores Chatter configuration, guest invitation links,
 and a private cookie key. Protect and back it up. Local health means the
@@ -106,11 +128,11 @@ gateway responds; it does not prove MeshRelay sign-in or audio works.
    locate `chatter-mobile-VERSION.tar.gz`. Do **not** extract that file.
 2. Sign in to CloudTAK as a system administrator. Under **Admin → Plugins**,
    upload the `.tar.gz` and enable the plugin.
-3. On each CloudTAK web or mobile client, open **Settings → Plugins**, install
-   or enable Chatter, and restart the client if prompted.
-4. Open Chatter from the CloudTAK menu. Follow the
-   [administrator guide](ADMIN-GUIDE.md) to configure the gateway before asking
-   users to sign in.
+3. On the administrator's client, open **Settings → Plugins**, enable
+   Chatter, and restart if prompted. Open Chatter from the menu and follow the
+   [administrator guide](ADMIN-GUIDE.md) to configure the gateway.
+4. On each user's CloudTAK web or mobile client, enable Chatter under
+   **Settings → Plugins** and restart if prompted.
 
 The ZIP and plugin must come from the same release. A CloudTAK login is still
 required for each user, including people joining a MeshRelay guest event.
@@ -133,6 +155,21 @@ Keep CloudTAK open during the test. Screen-off listening and Bluetooth hardware
 PTT are not established capabilities. Record versions and results without
 publishing account information or guest invitation links.
 
+## Configure guest routing without updating the gateway
+
+To add or check the guest route on an existing installation, download and verify
+the matching current guided ZIP as above, extract it, then run its installer
+with `--guest-route-only`:
+
+```sh
+sudo python3 "$CH_INSTALL_DIR/chatter-guided-${CH_VERSION}/install.py" --guest-route-only
+```
+
+This option does not update the gateway, plugin, or data volume. It still asks
+for the MeshRelay hostname and explicit confirmation before adding the route.
+See the [Caddy guide](INFRATAK-CADDY.md#meshrelay-guest-websocket-route)
+for supported layouts, security details, and manual configuration.
+
 ## Update an existing guided installation
 
 Finish any active voice use first, back up the gateway data using your normal
@@ -144,7 +181,7 @@ and volume. It refuses an unrecognized or modified installation and a data
 volume shared with another running container. If it offers an update, type
 `UPDATE`. It builds the new image first, briefly stops voice, copies and
 verifies the data into a new volume, and starts the new gateway. It leaves
-Caddy unchanged and retains the original volume and a recovery snapshot.
+existing Caddy configuration unchanged during the gateway update and retains the original volume and a recovery snapshot. After an update (or when the same version is already installed), it separately offers the optional guest route and requests confirmation before adding it.
 
 After the gateway update, back up any CloudTAK plugin settings. Under **Admin →
 Plugins**, remove the old Chatter plugin record, upload the matching new

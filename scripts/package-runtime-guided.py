@@ -84,7 +84,9 @@ Run on a working Ubuntu InfraTAK host with Docker Compose, CloudTAK, and MeshRel
 The installer prompts before it builds/starts a gateway. For a fresh install it
 creates a new Docker volume and can configure the InfraTAK Caddy site after explicit
 confirmation. For an existing guided install it can copy and verify the gateway data
-into a new volume, retain the previous volume for rollback, and leave Caddy unchanged.
+into a new volume and retain the previous volume for rollback. After a fresh
+install or update it can also offer a guest WebSocket route with separate approval.
+Run install.py --guest-route-only to configure it later without a gateway update.
 It refuses modified or unrecognized installations. An update briefly interrupts voice.
 If an update is interrupted, rerun this installer and follow the recovery prompt.
 

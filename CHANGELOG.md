@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-beta.3
+
+- Offer a narrow MeshRelay guest WebSocket route during fresh installs and guided updates, plus a route-only repair option for existing installations.
+- Explain jump-host access, where to find MeshRelay connection details and guest links, and how to troubleshoot guest WebSocket redirects.
+- Keep existing gateway data and proxy rules; validate Caddy before reloading and request confirmation before adding a route.
+
 ## 0.3.0-beta.2
 
 Initial beta of the Chatter runtime plugin and guided gateway installer.

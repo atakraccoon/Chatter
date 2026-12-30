@@ -27,11 +27,11 @@ had an independent security audit. See [security and compatibility notes](CODE_R
 
 - A working CloudTAK server, an administrator account, and an HTTPS address
   reachable by users. Each Chatter user still signs in to CloudTAK.
-- MeshRelayServer and an account or a configured MeshRelay web guest event.
+- [MeshRelayServer](https://github.com/RyanR3/MeshRelayServer) and an account or a configured [web guest event](https://github.com/RyanR3/MeshRelayServer/blob/v4.22.0/docs/WEB_GUESTS.md).
 - An Ubuntu/InfraTAK host running CloudTAK, MeshRelay, Docker Compose, and
   systemd Caddy on the same machine for the guided installation described here.
 - SSH and `sudo` access for the guided gateway installation. The installer can
-  add the Caddy route after showing it and receiving your confirmation.
+  add the CloudTAK route and, if needed, the MeshRelay guest WebSocket route after showing each and receiving your confirmation.
 
 Chatter's runtime installation does not rebuild CloudTAK or modify
 MeshRelayServer. TAK Portal Marketplace support is a future goal; Chatter is not
@@ -76,5 +76,5 @@ Protect the gateway data volume, device credentials, CloudTAK tokens, and guest
 invite URLs. Report security concerns privately using [SECURITY.md](SECURITY.md).
 
 Chatter's original code is Copyright © 2026 Camden Bell (ATAK Raccoon) and is
-licensed under [AGPL-3.0-only](LICENSE). Third-party notices and unresolved
+licensed under [AGPL-3.0-only](LICENSE). MeshRelayServer is a separate project; see its [repository](https://github.com/RyanR3/MeshRelayServer) and [license](https://github.com/RyanR3/MeshRelayServer/blob/main/LICENSE). Third-party notices and unresolved
 release checks are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

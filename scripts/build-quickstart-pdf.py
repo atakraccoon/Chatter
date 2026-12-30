@@ -136,6 +136,11 @@ def main():
           'and host below with the ones you use:'),
         code(f'''scp ~/Downloads/chatter-guided-{VERSION}.zip ~/Downloads/SHA256SUMS \\
   ubuntu@YOUR_SSH_HOST:~/'''),
+        P('If you need a jump host, replace the example usernames and addresses:', 'small'),
+        code(f'''scp -J jumpuser@203.0.113.10 ~/Downloads/chatter-guided-{VERSION}.zip \\
+  ~/Downloads/SHA256SUMS ubuntu@10.0.0.25:~/
+ssh -J jumpuser@203.0.113.10 -L 5001:127.0.0.1:5001 ubuntu@10.0.0.25'''),
+        P('The port forward is optional; omit -L if you do not need it.', 'small'),
         P('On the VM, compare the printed ZIP hash with the matching line in SHA256SUMS:', 'small'),
         code(f'''cd ~
 CH_VERSION="{VERSION}"
@@ -151,7 +156,8 @@ sudo python3 "$CH_DIR/chatter-guided-${CH_VERSION}/install.py"'''),
         P('Review the displayed network and new volume, then enter <b>y</b> to start. '
           'If you choose to configure Caddy, enter the CloudTAK hostname, review the '
           'route, and type <b>ADD ROUTE</b>. Otherwise arrange the route using the '
-          'Caddy guide. The installer checks the gateway locally.'),
+          'Caddy guide. For guest events, separately review and approve the MeshRelay '
+          'guest WebSocket route when offered. The installer checks the gateway locally.'),
         callout('<b>Protect the data volume.</b> It contains configuration, guest links '
                 'and a private key. Keep backups private. The installer does not rebuild '
                 'CloudTAK or modify MeshRelayServer.'),
@@ -163,22 +169,26 @@ sudo python3 "$CH_DIR/chatter-guided-${CH_VERSION}/install.py"'''),
         P('3  Upload the plugin', 'heading'),
         P('Extract the guided ZIP on your computer. In CloudTAK <b>Admin &gt; Plugins</b>, '
           'upload the matching chatter-mobile-VERSION.tar.gz without extracting it. '
-          'In each client, enable Chatter under <b>Settings &gt; Plugins</b>; restart if prompted.'),
+          'Enable Chatter on the administrator’s client under <b>Settings &gt; Plugins</b> '
+          'so you can open its settings; restart if prompted.'),
         P('4  Set the administrator options', 'heading'),
         P('Open Chatter as a CloudTAK system administrator and expand '
           '<b>Administrator settings</b>. These settings apply to everyone using the gateway.'),
         table([
-            ('MeshRelay host', 'A hostname reachable from the gateway container. Enter no scheme, port or path; localhost in a container is not the VM.'),
-            ('UDP port', 'Use the server voice port. Chatter displays 5000 by default.'),
-            ('Server fingerprint', 'The verified 64-hex-character MeshRelay voice-server identity fingerprint, not the HTTPS certificate fingerprint.'),
+            ('MeshRelay host', 'Use the hostname in the MeshRelay dashboard URL, for example meshrelay.example.org. The gateway must reach it; container localhost is not the VM.'),
+            ('UDP port', 'InfraTAK and MeshRelay default to UDP 5000. Use your server’s actual voice port if changed.'),
+            ('Server fingerprint', 'In MeshRelay v4.22, open Users &gt; QR Code and copy Server key fingerprint (64 hex characters). Verify it with the server administrator. Do not share the QR code or private key.'),
             ('Callsign source', 'Choose the CloudTAK callsign or ask each user for a name. An optional label changes the prompt.'),
-            ('Sign-in options', 'Enable account sign-in and/or guest events. For each guest event add a display name and the complete MeshRelay web guest link.'),
+            ('Sign-in options', 'Enable account and/or guest events. In MeshRelay, open Guest Events &gt; + Create Event, choose Web browser guests, then copy the web link into Chatter with a display name.'),
         ]),
         P('Select <b>Save Chatter settings</b>. Each user still signs in to CloudTAK, '
           'including guest-event users. Organization/Authentik sign-in is hidden in this beta.', 'small'),
         callout('<b>Check your connection:</b> Saving settings confirms that they were '
                 'stored. It does not confirm that MeshRelay sign-in or audio works.', AMBER),
-        P('5  Test two-way audio', 'heading'),
+        P('5  Enable Chatter in each client', 'heading'),
+        P('In each user’s CloudTAK web or mobile client, enable Chatter under '
+          '<b>Settings &gt; Plugins</b>; restart if prompted.'),
+        P('6  Test two-way audio', 'heading'),
         P('Sign in to Chatter, select <b>Enable microphone and speaker</b>, allow '
           'permission, and choose a channel. From a second device on the same permitted '
           'channel, send audio in both directions. Release PTT and confirm transmission stops.'),
@@ -191,7 +201,7 @@ sudo python3 "$CH_DIR/chatter-guided-${CH_VERSION}/install.py"'''),
         P('Back up the gateway data and keep the previous plugin archive. Download '
           'and verify the new guided ZIP, run its installer, and type <b>UPDATE</b> '
           'when offered. The installer copies and verifies data to a new volume, '
-          'retains the old volume, and leaves the Caddy route unchanged. Voice is '
+          'retains the old volume, and separately offers the guest Caddy route. Voice is '
           'briefly interrupted.'),
         P('In CloudTAK, back up any plugin settings, remove the old Chatter plugin '
           'record, upload the matching new archive, and enable it on each client. '
@@ -203,6 +213,7 @@ sudo python3 "$CH_DIR/chatter-guided-${CH_VERSION}/install.py"'''),
             ('Local health fails', 'Inspect the guided gateway state and logs. Local health does not prove sign-in or audio.'),
             ('HTTPS route fails', 'If local health works but HTTPS returns 404 or 502, inspect the hostname and Caddy route; validate Caddy before reload.'),
             ('No sign-in option', 'Check CloudTAK plugin activation and the administrator settings. Guest users must still sign in to CloudTAK.'),
+            ('Guest gets 302', 'A proxy login may intercept /ws/guest. Run the guided installer with --guest-route-only; see the Caddy and troubleshooting guides.'),
             ('No audio', 'Check microphone permission, device output, the same authorized channel, and PTT state. Test both directions on separate devices.'),
             ('Update interrupted', 'Rerun the installer and follow its RESTORE prompt. The prior volume is point-in-time data; retain both volumes for review.'),
         ]),

@@ -141,6 +141,17 @@ jobs:
             echo '```' >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  guest-proxy:
+    name: Guest WebSocket Caddy route
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the real Caddy route and authentication boundary
+        env:
+          CHATTER_RUN_CADDY_INTEGRATION: '1'
+        run: python3 -m unittest discover -s tests -p 'test_caddy_guest_integration.py' -v
+
   cloudtak-compatibility:
     name: CloudTAK 14.10 compatibility
     runs-on: ubuntu-latest
@@ -197,3 +208,44 @@ jobs:
 
       - name: Build CloudTAK with the build-time plugin
         run: npm run build --prefix CloudTAK/app
+
+  publish-beta-3:
+    name: Publish beta.3 downloads
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [package-checks, runtime-bundle, official-plugin-builder, guided-update-docker, guest-proxy, cloudtak-compatibility]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: chatter-runtime-candidate
+          path: release-assets
+      - name: Publish this tested candidate once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./runtime/package.json').version")
+          if [ "$version" != '0.3.0-beta.3' ]; then
+            echo 'This one-time job only publishes beta.3.'
+            exit 0
+          fi
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release v$version already exists; no published assets will be replaced."
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/chatter-release-notes.txt" <<'EOF'
+          This beta adds an optional guided InfraTAK Caddy route for MeshRelay guest WebSockets, including a route-only option for existing installations. The quick start and administration guides now cover jump hosts, MeshRelay connection details, and guest troubleshooting.
+
+          Download the guided ZIP and SHA256SUMS, verify the ZIP, and follow INSTALL.md. The matching CloudTAK plugin is included in the ZIP. Existing guided installations can use the installer to update or configure only the guest route. The guest route is optional and requires explicit approval.
+
+          Fresh installs, updates, and two-way audio on stock iOS and Android apps remain under testing. Test the intended devices and both directions of audio before relying on this beta. See the README and included security and compatibility notes.
+          EOF
+          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Chatter $version" --prerelease --notes-file "$RUNNER_TEMP/chatter-release-notes.txt" \
+            chatter-guided-*.zip chatter-mobile-*.tar.gz Chatter-Quick-Start.pdf SHA256SUMS \
+            opus-decoder-*-upstream-source.tar.gz libopus-*-upstream-source.tar.gz

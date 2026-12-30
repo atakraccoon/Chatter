@@ -1,6 +1,6 @@
 # Security and compatibility notes
 
-Chatter 0.3.0-beta.2 is a beta, not an independently audited or fully validated
+Chatter 0.3.0-beta.3 is a beta, not an independently audited or fully validated
 release. Automated tests cover package checks, the CloudTAK 14.10 build, gateway
 behavior with simulated services, and a Docker-based guided update and recovery.
 Clean-server installation, live gateway updates, and two-way audio in the stock

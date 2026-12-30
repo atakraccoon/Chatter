@@ -5,6 +5,44 @@ Chatter gateway on the same machine. It uses InfraTAK's per-site include hook,
 so the route can survive Caddyfile regeneration. Chatter does not modify Caddy
 without the operator choosing to do so.
 
+## MeshRelay guest WebSocket route
+
+If InfraTAK protects the MeshRelay dashboard with Authentik, the gateway's
+guest WebSocket can receive an HTTP 302 login redirect. The browser can still
+appear to work if it has an existing sign-in session. For the supported
+same-host InfraTAK layout, the guided installer can add the following rule
+on first install or update; use `--guest-route-only` to add it later. The
+installer displays the change and asks for explicit confirmation.
+
+The rule permits an unauthenticated `GET /ws/guest` to reach MeshRelay, where
+the guest invitation must still be validated. It strips incoming Authentik
+headers. It does not bypass login for the dashboard or other paths. Do not use
+a wildcard route or expose port 8187 to the internet.
+
+For a manual setup, first check the MeshRelay site hook and existing includes in
+InfraTAK's Caddy SSL page. For `meshrelay.example.org`, add a new readable
+file `/etc/caddy/sites.d/meshrelay.example.org/20-chatter-guest-ws.caddy`:
+
+```caddyfile
+@chatterGuestWebsocket {
+    method GET
+    path /ws/guest
+}
+handle @chatterGuestWebsocket {
+    request_header -X-Authentik-*
+    reverse_proxy 127.0.0.1:8187
+}
+```
+
+Substitute your MeshRelay hostname, and use the actual backend address only
+after verifying it. This example assumes systemd Caddy and MeshRelay on the
+same host with MeshRelay bound to `127.0.0.1:8187`. If your site has another
+route or a different layout, ask the proxy administrator to review it rather
+than adding a duplicate. Validate and reload with InfraTAK's **Caddy SSL →
+Reload**, or with `sudo caddy validate --config /etc/caddy/Caddyfile && sudo
+systemctl reload caddy`. Test guest sign-in and audio, and confirm that the
+MeshRelay dashboard still requires sign-in. See [troubleshooting](TROUBLESHOOTING.md#guest-link-works-in-a-browser-but-chatter-cannot-connect).
+
 ## Before you begin
 
 - Install and start the Chatter gateway. This guide assumes it listens on
