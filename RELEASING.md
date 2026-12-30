@@ -5,6 +5,33 @@ identify the tested CloudTAK, MeshRelayServer, browser, and mobile app versions,
 as well as any compatibility or security testing still underway. Current beta
 limitations are described in [security and compatibility notes](CODE_REVIEW.md).
 
+## Version numbers
+
+Chatter uses Semantic Versioning: `MAJOR.MINOR.PATCH`. The GitHub tag adds a
+`v` (for example, `v0.4.0-beta.1`); the version inside files and packages
+does not.
+
+- During the beta, use a prerelease suffix, such as `0.4.0-beta.1`, then
+  `0.4.0-beta.2` for the next build in that release cycle. Start a new minor
+  version, such as `0.5.0-beta.1`, when beginning a meaningful new feature
+  cycle. While the major version is zero, compatibility can still change.
+- If preparing the first stable release, use release candidates such as
+  `1.0.0-rc.1` when appropriate. Publish `1.0.0` without a prerelease suffix
+  only when the maintainers decide it is ready for general use.
+- After stable `1.0.0`, use patch versions for compatible fixes, minor versions
+  for backward-compatible features, and major versions for breaking changes.
+  New prereleases can use suffixes such as `1.1.0-beta.1` or `2.0.0-rc.1`.
+
+The next feature cycle can start at `0.4.0-beta.1`; a fix to the existing
+cycle can instead be `0.3.0-beta.4`. These are conventions, not a promise to
+release a particular version. Keep the plugin, gateway installer, lockfile,
+download names, documentation, and release tag in sync. Mark beta and release
+candidate downloads as prereleases on GitHub. Before a stable release, remove
+beta-only labels where appropriate and review the publication workflow; the
+current automated publishing job is specifically limited to beta.3.
+
+Existing published tags and downloads retain their original version numbers.
+
 ## Build and check the assets
 
 1. Start from a clean checkout of the commit being released. Use the build
