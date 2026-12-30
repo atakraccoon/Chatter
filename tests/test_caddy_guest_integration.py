@@ -21,6 +21,7 @@ spec.loader.exec_module(installer)
 class CaddyGuestIntegrationTests(unittest.TestCase):
     def test_guest_upgrade_bypasses_login_but_dashboard_remains_protected(self):
         seen = []
+        auth_seen = []
         class Relay(BaseHTTPRequestHandler):
             def do_GET(self):
                 seen.append((self.path, dict(self.headers)))
@@ -32,9 +33,22 @@ class CaddyGuestIntegrationTests(unittest.TestCase):
             def log_message(self, *args):
                 pass
 
+        class Auth(BaseHTTPRequestHandler):
+            def do_GET(self):
+                auth_seen.append(self.path)
+                self.send_response(302)
+                self.send_header('Location', 'https://auth.example.org/login')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+            def log_message(self, *args):
+                pass
+
         relay = ThreadingHTTPServer(('127.0.0.1', 8187), Relay)
         relay.daemon_threads = True
         threading.Thread(target=relay.serve_forever, daemon=True).start()
+        auth = ThreadingHTTPServer(('127.0.0.1', 0), Auth)
+        auth.daemon_threads = True
+        threading.Thread(target=auth.serve_forever, daemon=True).start()
         with socket.socket() as reserve:
             reserve.bind(('127.0.0.1', 0))
             port = reserve.getsockname()[1]
@@ -46,7 +60,10 @@ class CaddyGuestIntegrationTests(unittest.TestCase):
                 f'http://127.0.0.1:{port} {{\n'
                 '    import /etc/caddy/guest.caddy\n'
                 '    route {\n'
-                '        redir https://auth.example.org/login 302\n'
+                f'        forward_auth 127.0.0.1:{auth.server_port} {{\n'
+                '            uri /outpost.goauthentik.io/auth/caddy\n'
+                '        }\n'
+                '        reverse_proxy 127.0.0.1:8187\n'
                 '    }\n}\n')
             name = 'chatter-ci-guest-proxy'
             try:
@@ -74,6 +91,7 @@ class CaddyGuestIntegrationTests(unittest.TestCase):
                 response = conn.getresponse()
                 self.assertEqual(response.status, 101)
                 conn.close()
+                self.assertEqual(len(auth_seen), 1, 'guest upgrade must bypass the auth proxy')
                 self.assertEqual(len(seen), 1)
                 self.assertEqual(seen[0][0], '/ws/guest')
                 self.assertFalse(any(k.lower().startswith('x-authentik-') for k in seen[0][1]))
@@ -89,6 +107,8 @@ class CaddyGuestIntegrationTests(unittest.TestCase):
                 subprocess.run(['docker', 'rm', '-f', name], check=False)
                 relay.shutdown()
                 relay.server_close()
+                auth.shutdown()
+                auth.server_close()
 
 
 if __name__ == '__main__':
