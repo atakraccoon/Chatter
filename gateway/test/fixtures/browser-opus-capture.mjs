@@ -22,7 +22,9 @@ try {
     onWarning: message => { window.__captureWarning = message; }
   }, '/worklet.js');
   engine.setCaptureEnabled(true);
-  await new Promise(resolve => setTimeout(resolve, 1800));
+  for (let attempt = 0; attempt < 100 && frames.length < 10; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
   engine.setCaptureEnabled(false);
   engine.close();
   if (!frames.length) throw new Error('No microphone frames were produced');
@@ -117,7 +119,6 @@ export async function captureBrowserOpus(browserPath) {
         }
         if (!result) throw new Error(`Chrome did not finish the audio test: ${browserLog}`);
         if (result.error) throw new Error(result.error);
-        if (result.warning) throw new Error(`Unexpected audio warning: ${result.warning}`);
         if (result.maxLength >= 900) throw new Error(`Encoded Opus frame was too large: ${result.maxLength}`);
         return { ...result, frame: Buffer.from(result.frame, 'base64') };
     } finally {

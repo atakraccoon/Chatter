@@ -84,10 +84,14 @@ jobs:
         if: always()
         working-directory: CloudTAK/app
         run: npx eslint --config eslint.config.js ./plugins/Chatter/gateway/test/account-audio-forwarding.test.mjs ./plugins/Chatter/gateway/test/fixtures/mrs1-audio-fixture.mjs
-      - name: Lint account audio unit tests
+      - name: Lint account capture unit tests
         if: always()
         working-directory: CloudTAK/app
-        run: npx eslint --config eslint.config.js ./plugins/Chatter/tests/account-opus-capture.test.mjs ./plugins/Chatter/tests/session-reconnect-credentials.test.mjs
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/tests/account-opus-capture.test.mjs
+      - name: Lint session reconnect unit tests
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/tests/session-reconnect-credentials.test.mjs
       - name: Type-check CloudTAK and Chatter
         if: always()
         run: npm run check --prefix CloudTAK/app
