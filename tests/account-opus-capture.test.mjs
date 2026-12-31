@@ -24,7 +24,7 @@ async function withAudioEnvironment({ supported = true, failEncode = false }, ru
     const encoders = [];
     const frames = [];
     const warnings = [];
-    let worklet;
+    const worklets = [];
     let audioDataClosed = 0;
     let microphoneStopped = 0;
     class FakeEncoder {
@@ -56,7 +56,7 @@ async function withAudioEnvironment({ supported = true, failEncode = false }, ru
             createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
         };
         globalThis.AudioWorkletNode = class {
-            constructor() { worklet = this; }
+            constructor() { worklets.push(this); }
             port = { postMessage() {} };
             connect() {} disconnect() {}
         };
@@ -67,7 +67,7 @@ async function withAudioEnvironment({ supported = true, failEncode = false }, ru
             onAudioFrame: (frame) => frames.push(frame), onAudioActivity() {}, onAudioPacketReceived() {},
             onWarning: (message) => warnings.push(message)
         });
-        const capture = () => worklet.port.onmessage({ data: {
+        const capture = () => worklets[0].port.onmessage({ data: {
             type: 'capture-frame', sampleRate: 48000, samples: new Float32Array(960).fill(0.1)
         } });
         await run({ engine, encoders, frames, warnings, capture, audioDataClosed: () => audioDataClosed });

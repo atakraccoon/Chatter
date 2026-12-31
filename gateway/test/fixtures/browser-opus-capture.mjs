@@ -7,12 +7,12 @@ import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const page = `<!doctype html><meta charset="utf-8"><title>Chatter audio fixture</title>
+const opusPage = `<!doctype html><meta charset="utf-8"><title>Chatter audio fixture</title>
 <script type="module">
 import { PttAudioEngine } from '/ptt-audio.js';
 try {
@@ -48,19 +48,85 @@ try {
 } catch (error) { window.__chatterAudioResult = { error: String(error && error.stack || error) }; }
 </script>`;
 
-export async function captureBrowserOpus(browserPath) {
+const sessionPage = `<!doctype html><meta charset="utf-8"><title>Chatter session fixture</title>
+<script type="module">
+import * as voice from '/chatter-session.js';
+try {
+  localStorage.setItem('CapacitorStorage.token', 'fixture-cloudtak-session-token');
+  voice.signInMethods.value = { native: true, oidc: false, guest: false };
+  voice.callsign.value = 'fixture-sender';
+  await voice.signInWithMeshRelay('test', 'sender', 'fixture-password');
+  for (let attempt = 0; attempt < 100 && (!voice.authenticated.value || voice.currentChannel.value === undefined); attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  if (!voice.authenticated.value || voice.currentChannel.value === undefined) throw new Error('Account session did not connect');
+  await voice.enableMicrophone();
+  await new Promise(resolve => setTimeout(resolve, 500));
+  if (!voice.authenticated.value) throw new Error('Account session disconnected while enabling the microphone');
+  if (!voice.microphoneEnabled.value) throw new Error('Microphone did not turn on');
+  await voice.startPtt();
+  for (let attempt = 0; attempt < 100 && !voice.floorGranted.value; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  if (!voice.floorGranted.value) throw new Error('Account session did not receive the floor');
+  let stats = { frames: 0 };
+  for (let attempt = 0; attempt < 100 && stats.frames < 5; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+    stats = await (await fetch('/stats')).json();
+  }
+  if (stats.frames < 5 || stats.codec !== 0x10) throw new Error('Account audio frames were not transmitted');
+  voice.releasePtt();
+  voice.disableMicrophone();
+  window.__chatterAudioResult = { connected: voice.authenticated.value, frames: stats.frames, codec: stats.codec };
+} catch (error) { window.__chatterAudioResult = { error: String(error && error.stack || error) }; }
+</script>`;
+
+export async function captureBrowserOpus(browserPath, sessionMode = false) {
     const directory = await mkdtemp(join(tmpdir(), 'chatter-real-browser-'));
     const transformed = {};
-    for (const name of ['audio-output', 'ptt-audio']) {
-        transformed[`/${name}.js`] = stripTypeScriptTypes(await readFile(join(root, `lib/${name}.ts`), 'utf8'), { mode: 'transform' });
+    const modules = sessionMode ? ['audio-output', 'ptt-audio', 'guest-audio', 'chatter-host', 'chatter-session']
+        : ['audio-output', 'ptt-audio'];
+    for (const name of modules) {
+        transformed[`/${name}.js`] = stripTypeScriptTypes(await readFile(join(root, `lib/${name}.ts`), 'utf8'), { mode: 'transform' })
+            .replace("from 'vue'", "from '/vue.js'");
     }
     transformed['/worklet.js'] = await readFile(join(root, 'public/chatter/ptt-audio-worklet.js'), 'utf8');
+    transformed['/chatter/ptt-audio-worklet.js'] = transformed['/worklet.js'];
+    transformed['/vue.js'] = 'export const ref = value => ({ value }); export const computed = get => ({ get value() { return get(); } });';
+    const stats = { frames: 0, codec: undefined };
     const app = createServer((request, response) => {
-        if (request.url === '/') { response.setHeader('content-type', 'text/html'); response.end(page); return; }
+        if (sessionMode && request.url === '/chatter/device/login' && request.method === 'POST') {
+            request.resume();
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify({ deviceAvailable: false, sessionId: 'fixture-session', agency: 'test', username: 'sender' }));
+            return;
+        }
+        if (sessionMode && request.url === '/stats') {
+            response.setHeader('content-type', 'application/json'); response.end(JSON.stringify(stats)); return;
+        }
+        if (request.url === '/') { response.setHeader('content-type', 'text/html'); response.end(sessionMode ? sessionPage : opusPage); return; }
         if (typeof transformed[request.url] === 'string') {
             response.setHeader('content-type', 'application/javascript'); response.end(transformed[request.url]); return;
         }
         response.writeHead(404).end();
+    });
+    const voiceSockets = new WebSocketServer({ noServer: true });
+    app.on('upgrade', (request, socket, head) => {
+        if (!sessionMode || request.url !== '/chatter/ws') { socket.destroy(); return; }
+        voiceSockets.handleUpgrade(request, socket, head, (client) => {
+            client.on('message', (raw, binary) => {
+                if (binary) { stats.frames += 1; stats.codec = raw[0]; return; }
+                const message = JSON.parse(raw.toString());
+                if (message.type === 'connect') {
+                    client.send(JSON.stringify({ type: 'authenticated', callsign: 'fixture-sender' }));
+                    client.send(JSON.stringify({ type: 'channels', channels: [{ id: 0, name: 'Test' }], currentChannel: 0 }));
+                } else if (message.type === 'ptt-down') {
+                    client.send(JSON.stringify({ type: 'floor-granted', channel: 0 }));
+                } else if (message.type === 'ptt-up') {
+                    client.send(JSON.stringify({ type: 'floor-released' }));
+                }
+            });
+        });
     });
     app.listen(0, '127.0.0.1');
     await once(app, 'listening');
@@ -119,6 +185,7 @@ export async function captureBrowserOpus(browserPath) {
         }
         if (!result) throw new Error(`Chrome did not finish the audio test: ${browserLog}`);
         if (result.error) throw new Error(result.error);
+        if (sessionMode) return result;
         if (result.maxLength >= 900) throw new Error(`Encoded Opus frame was too large: ${result.maxLength}`);
         return { ...result, frame: Buffer.from(result.frame, 'base64') };
     } finally {
@@ -127,6 +194,8 @@ export async function captureBrowserOpus(browserPath) {
             browser.kill('SIGTERM');
             await once(browser, 'exit');
         }
+        for (const client of voiceSockets.clients) client.terminate();
+        voiceSockets.close();
         await new Promise((resolve) => app.close(resolve));
         await rm(directory, { recursive: true, force: true });
     }

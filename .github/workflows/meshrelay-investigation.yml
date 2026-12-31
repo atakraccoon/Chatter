@@ -130,7 +130,12 @@ jobs:
         run: |
           export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
           test -n "$CHATTER_BROWSER_BINARY"
-          node --test gateway/test/browser-opus.integration.test.mjs
+          node --test --test-name-pattern='a real browser captures' gateway/test/browser-opus.integration.test.mjs
+      - name: Confirm microphone activation preserves the account connection
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          node --test --test-name-pattern='password account stays connected' gateway/test/browser-opus.integration.test.mjs
       - name: Confirm small Opus packets reach the stock server
         env:
           CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
