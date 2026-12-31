@@ -12,6 +12,7 @@ import WebSocket from 'ws';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const browserPath = process.env.CHATTER_BROWSER_BINARY;
+const stage = process.env.CHATTER_LAYOUT_STAGE || 'full';
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The sidebar and top bar reproduce the relevant CloudTAK 14.10 layout:
@@ -194,8 +195,15 @@ test('runtime panel stays usable in a phone browser and preserves desktop and ap
         await viewport(390, 844, true);
         await call('Page.navigate', { url: `http://127.0.0.1:${app.address().port}/` });
         await waitFor('Boolean(window.__ready && document.querySelector(".chatter-mobile-panel"))', 'phone panel');
+        if (stage === 'mount') return;
         await waitFor('Boolean(document.querySelector(".chatter-mobile-card"))', 'account controls');
+        if (stage === 'controls') return;
         let result = await layout();
+        assertPhone(result);
+        if (stage === 'portrait') return;
+        await viewport(390, 420, true);
+        await waitFor('innerHeight === 420', 'short phone viewport');
+        result = await layout();
         assertPhone(result);
         assert.ok(result.scrollHeight > result.clientHeight, JSON.stringify(result));
         assert.equal(await evaluate(`(() => {
@@ -203,22 +211,26 @@ test('runtime panel stays usable in a phone browser and preserves desktop and ap
             body.scrollTop = body.scrollHeight;
             return body.scrollTop > 0;
         })()`), true);
+        if (stage === 'scroll') return;
         await evaluate('document.querySelector(".chatter-mobile-panel").dataset.testMarker = "same-panel"');
         await viewport(844, 390, true);
         await waitFor('Boolean(innerWidth === 844 && document.querySelector(".chatter-mobile-web-panel"))', 'landscape phone');
         result = await layout();
         assertPhone(result);
         assert.equal(result.marker, 'same-panel');
+        if (stage === 'landscape') return;
         await viewport(1280, 800, false);
         await waitFor('innerWidth === 1280 && !document.querySelector(".chatter-mobile-web-panel")', 'desktop sidebar');
         result = await layout();
         assert.ok(result.inSidebar && !result.inBody && !result.appClass, JSON.stringify(result));
         assert.ok(result.panelWidth <= 400, JSON.stringify(result));
         assert.equal(result.marker, 'same-panel');
+        if (stage === 'desktop') return;
         await viewport(390, 844, true);
         await waitFor('Boolean(document.querySelector(".chatter-mobile-web-panel"))', 'phone panel after resize');
         await evaluate('document.querySelector(".chatter-mobile-header button").click()');
         await waitFor('!document.querySelector(".chatter-mobile-panel")', 'close button');
+        if (stage === 'close') return;
         await call('Page.navigate', { url: `http://127.0.0.1:${app.address().port}/?native=1` });
         await waitFor('Boolean(window.__ready && document.querySelector(".chatter-mobile-app-panel"))', 'native app panel');
         result = await layout();

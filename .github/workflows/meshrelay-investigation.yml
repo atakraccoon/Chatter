@@ -28,10 +28,49 @@ jobs:
         run: |
           npm --prefix runtime run build:offline
           node runtime/verify-bundle.mjs
-      - name: Test phone browser, desktop, and native panel layouts
+      - name: Select the browser for layout checks
         run: |
-          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
-          test -n "$CHATTER_BROWSER_BINARY"
+          browser="$(command -v google-chrome || command -v chromium)"
+          test -n "$browser"
+          echo "CHATTER_BROWSER_BINARY=$browser" >> "$GITHUB_ENV"
+      - name: Check panel mount in the phone browser
+        if: always()
+        env:
+          CHATTER_LAYOUT_STAGE: mount
+        run: node --test gateway/test/mobile-web-layout.integration.test.mjs
+      - name: Check that account controls load
+        if: always()
+        env:
+          CHATTER_LAYOUT_STAGE: controls
+        run: node --test gateway/test/mobile-web-layout.integration.test.mjs
+      - name: Check portrait panel dimensions
+        if: always()
+        env:
+          CHATTER_LAYOUT_STAGE: portrait
+        run: node --test gateway/test/mobile-web-layout.integration.test.mjs
+      - name: Check panel scrolling
+        if: always()
+        env:
+          CHATTER_LAYOUT_STAGE: scroll
+        run: node --test gateway/test/mobile-web-layout.integration.test.mjs
+      - name: Check landscape panel dimensions
+        if: always()
+        env:
+          CHATTER_LAYOUT_STAGE: landscape
+        run: node --test gateway/test/mobile-web-layout.integration.test.mjs
+      - name: Check desktop sidebar transition
+        if: always()
+        env:
+          CHATTER_LAYOUT_STAGE: desktop
+        run: node --test gateway/test/mobile-web-layout.integration.test.mjs
+      - name: Check close behavior
+        if: always()
+        env:
+          CHATTER_LAYOUT_STAGE: close
+        run: node --test gateway/test/mobile-web-layout.integration.test.mjs
+      - name: Test phone browser, desktop, and native panel layouts
+        if: always()
+        run: |
           node --test gateway/test/mobile-web-layout.integration.test.mjs
       - name: Install the installer test dependency
         run: python3 -m pip install 'PyYAML==6.0.2'
