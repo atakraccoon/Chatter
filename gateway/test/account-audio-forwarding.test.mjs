@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
@@ -113,6 +114,14 @@ test('account audio reaches the MeshRelay transport only while the floor is held
     await sleep(40);
     assert.equal(output.split('AUDIO-FORWARDED:0:1280').length - 1, afterIdle,
         'Audio must stop when MeshRelay releases the floor');
+
+    socket.send(JSON.stringify({ type: 'ptt-down' }));
+    await until(() => replies.some((reply) => reply.type === 'floor-queued'), 'a queued floor request');
+    await until(() => replies.filter((reply) => reply.type === 'floor-granted').length === 2, 'a queued floor grant');
+    assert.equal(replies.filter((reply) => reply.type === 'floor-error').length, 1,
+        'An idle notification while queued must not cancel the queued request');
+    socket.send(pcmFrame);
+    await until(() => output.split('AUDIO-FORWARDED:0:1280').length - 1 === afterIdle + 1, 'audio after queue grant');
 
     socket.send(JSON.stringify({ type: 'ptt-up' }));
     await until(() => replies.some((reply) => reply.type === 'floor-released'), 'floor release');

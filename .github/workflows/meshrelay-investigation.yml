@@ -9,6 +9,65 @@ permissions:
   contents: read
 
 jobs:
+  regressions-and-bundle:
+    name: Regression tests and runtime bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        run: |
+          npm ci --prefix gateway --ignore-scripts --no-audit --no-fund
+          npm ci --prefix runtime --ignore-scripts --no-audit --no-fund
+      - name: Run JavaScript regression tests
+        run: node --test gateway/test/*.test.mjs tests/*.test.mjs
+      - name: Build and verify the runtime package
+        run: |
+          npm --prefix runtime run build:offline
+          node runtime/verify-bundle.mjs
+      - name: Build the official runtime package
+        run: npm --prefix runtime run build
+      - name: Test the guided installer
+        run: |
+          python3 -m pip install 'PyYAML==6.0.2'
+          python3 scripts/package-runtime-guided.py
+          python3 -m unittest discover -s tests -p 'test_runtime_installer.py' -v
+
+  cloudtak-compatibility:
+    name: CloudTAK 14.10 compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: Chatter
+      - uses: actions/checkout@v4
+        with:
+          repository: dfpc-coe/CloudTAK
+          ref: v14.10.0
+          path: CloudTAK
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Install CloudTAK dependencies
+        run: |
+          npm ci --prefix CloudTAK/api
+          npm ci --prefix CloudTAK/app
+      - name: Install the test plugin source
+        run: |
+          mkdir -p CloudTAK/app/plugins/Chatter
+          tar -C Chatter --exclude=.git --exclude=node_modules -cf - . | tar -C CloudTAK/app/plugins/Chatter -xf -
+      - name: Lint CloudTAK and Chatter
+        run: npm run lint --prefix CloudTAK/app
+      - name: Type-check CloudTAK and Chatter
+        run: npm run check --prefix CloudTAK/app
+      - name: Build CloudTAK with the test plugin
+        run: npm run build --prefix CloudTAK/app
+
   stock-meshrelay-419:
     name: Stock MeshRelay 4.19 account audio
     runs-on: ubuntu-latest
