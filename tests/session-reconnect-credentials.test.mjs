@@ -8,6 +8,14 @@ const source = stripTypeScriptTypes(readFileSync(new URL('../lib/chatter-session
     .replace(/^export /gm, '');
 const expose = `
     return {
+        prepareTransmitting(engine) {
+            audioEngine = engine;
+            authenticated.value = true;
+            microphoneEnabled.value = true;
+            pttHeld.value = true;
+            floorGranted.value = true;
+        },
+        receive: reply => handleGatewayMessage({ data: JSON.stringify(reply) }),
         async connect(type, hasDevice, engine) {
             deviceAvailable.value = hasDevice;
             nativeSessionId = hasDevice ? undefined : 'test-pending-session';
@@ -25,7 +33,8 @@ const expose = `
         },
         state: () => ({
             authenticated: authenticated.value, microphoneEnabled: microphoneEnabled.value,
-            resumeIntent: sessionResumeIntent.value, status: status.value
+            resumeIntent: sessionResumeIntent.value, status: status.value,
+            floorGranted: floorGranted.value, pttHeld: pttHeld.value, floorStatus: floorStatus.value
         })
     };
 `;
@@ -84,4 +93,17 @@ test('guest sessions can still schedule automatic reconnect', async () => {
     assert.equal(f.session.state().microphoneEnabled, true);
     assert.deepEqual(f.session.state().resumeIntent, { type: 'guest-connect', eventId: 'fixture-event' });
     assert.equal(f.scheduled.length, 1);
+});
+
+test('losing the MeshRelay floor stops capture and clears the transmitting state', () => {
+    const f = fixture();
+    const captures = [];
+    f.engine.setCaptureEnabled = (enabled) => captures.push(enabled);
+    f.session.prepareTransmitting(f.engine);
+    f.session.receive({ type: 'floor-state', channel: 0, holder: '' });
+    f.session.receive({ type: 'floor-error', message: 'MeshRelay released the channel.' });
+    assert.equal(f.session.state().floorGranted, false);
+    assert.equal(f.session.state().pttHeld, false);
+    assert.match(f.session.state().floorStatus, /released the channel/);
+    assert.deepEqual(captures, [false]);
 });

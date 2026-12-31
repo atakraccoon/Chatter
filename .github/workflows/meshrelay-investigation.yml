@@ -28,13 +28,14 @@ jobs:
         run: |
           npm --prefix runtime run build:offline
           node runtime/verify-bundle.mjs
+      - name: Install the installer test dependency
+        run: python3 -m pip install 'PyYAML==6.0.2'
+      - name: Package the development installer
+        run: python3 scripts/package-runtime-guided.py
+      - name: Test the guided installer
+        run: python3 -m unittest discover -s tests -p 'test_runtime_installer.py' -v
       - name: Build the official runtime package
         run: npm --prefix runtime run build
-      - name: Test the guided installer
-        run: |
-          python3 -m pip install 'PyYAML==6.0.2'
-          python3 scripts/package-runtime-guided.py
-          python3 -m unittest discover -s tests -p 'test_runtime_installer.py' -v
 
   cloudtak-compatibility:
     name: CloudTAK 14.10 compatibility
@@ -63,9 +64,35 @@ jobs:
           tar -C Chatter --exclude=.git --exclude=node_modules -cf - . | tar -C CloudTAK/app/plugins/Chatter -xf -
       - name: Lint CloudTAK and Chatter
         run: npm run lint --prefix CloudTAK/app
+      - name: Lint account audio implementation
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/lib/ptt-audio.ts
+      - name: Lint connection and gateway implementation
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/lib/chatter-session.ts ./plugins/Chatter/gateway/server.mjs
+      - name: Lint stock MeshRelay test
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/gateway/test/stock-meshrelay.integration.test.mjs
+      - name: Lint browser capture test
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/gateway/test/browser-opus.integration.test.mjs ./plugins/Chatter/gateway/test/fixtures/browser-opus-capture.mjs
+      - name: Lint gateway forwarding tests
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/gateway/test/account-audio-forwarding.test.mjs ./plugins/Chatter/gateway/test/fixtures/mrs1-audio-fixture.mjs
+      - name: Lint account audio unit tests
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/tests/account-opus-capture.test.mjs ./plugins/Chatter/tests/session-reconnect-credentials.test.mjs
       - name: Type-check CloudTAK and Chatter
+        if: always()
         run: npm run check --prefix CloudTAK/app
       - name: Build CloudTAK with the test plugin
+        if: always()
         run: npm run build --prefix CloudTAK/app
 
   stock-meshrelay-419:
