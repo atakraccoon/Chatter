@@ -144,3 +144,54 @@ jobs:
           export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
           test -n "$CHATTER_BROWSER_BINARY"
           node --test gateway/test/stock-meshrelay.integration.test.mjs
+
+  development-candidate:
+    name: Package 0.4 development candidate
+    needs: [regressions-and-bundle, cloudtak-compatibility, stock-meshrelay-419]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: eshaz/wasm-audio-decoders
+          ref: 5db1ecd6c3725e568f5b669355f766fe82410c2d
+          path: .upstream/decoder
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xiph/opus
+          ref: ddbe48383984d56acd9e1ab6a090c54ca6b735a6
+          path: .upstream/opus
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install locked runtime build dependencies
+        run: npm ci --prefix runtime --ignore-scripts --no-audit --no-fund
+      - name: Verify license inventory and bundled codec
+        run: |
+          node scripts/check-runtime-license-inventory.mjs
+          node scripts/verify-codec-wasm.mjs
+      - name: Build the matching runtime and upstream source archives
+        run: |
+          npm --prefix runtime run build:offline
+          node runtime/verify-bundle.mjs
+          python3 scripts/package-upstream-codec-source.py .upstream/decoder .upstream/opus
+      - name: Package the guided development candidate
+        env:
+          CHATTER_REQUIRE_DECODER_SOURCE: '1'
+        run: python3 scripts/package-runtime-guided.py
+      - name: Upload the development candidate for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: chatter-0.4.0-dev.1-candidate
+          path: |
+            runtime/dist/chatter-guided-0.4.0-dev.1.zip
+            runtime/dist/chatter-mobile-0.4.0-dev.1.tar.gz
+            runtime/dist/Chatter-Quick-Start.pdf
+            runtime/dist/opus-decoder-0.7.12-upstream-source.tar.gz
+            runtime/dist/libopus-ddbe483-upstream-source.tar.gz
+            runtime/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
