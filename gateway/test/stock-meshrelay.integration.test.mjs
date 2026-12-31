@@ -18,6 +18,7 @@ import { captureBrowserOpus } from './fixtures/browser-opus-capture.mjs';
 const gatewayDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const wsDir = dirname(createRequire(import.meta.url).resolve('ws'));
 const binary = process.env.CHATTER_MESHRELAY_BINARY;
+const scenario = process.env.CHATTER_AUDIO_SCENARIO || 'all';
 const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 const origin = 'https://map.example.test';
 const token = 'test-cloudtak-session-token';
@@ -192,7 +193,10 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
         await delay(100);
     }
 
-    await runScenario(relayPort, true, Buffer.alloc(1281), 'direct-pcm');
+    if (scenario === 'all' || scenario === 'direct-pcm') {
+        await runScenario(relayPort, true, Buffer.alloc(1281), 'direct-pcm');
+    }
+    if (scenario === 'direct-pcm') return;
     let droppedLargeDatagrams = 0;
     let client;
     proxy = dgram.createSocket('udp4');
@@ -207,17 +211,20 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
     });
     proxy.bind(0, '127.0.0.1');
     await once(proxy, 'listening');
-    await runScenario(proxy.address().port, false, Buffer.alloc(1281), 'limited-pcm');
-    assert.ok(droppedLargeDatagrams > 0);
-    assert.match(serverLog, /dead-man timeout/);
-    t.diagnostic(`The test-only size filter dropped ${droppedLargeDatagrams} account audio datagrams.`);
-    if (process.env.CHATTER_BROWSER_BINARY) {
+    if (scenario === 'all' || scenario === 'limited-pcm') {
+        await runScenario(proxy.address().port, false, Buffer.alloc(1281), 'limited-pcm');
+        assert.ok(droppedLargeDatagrams > 0);
+        assert.match(serverLog, /dead-man timeout/);
+        t.diagnostic(`The test-only size filter dropped ${droppedLargeDatagrams} account audio datagrams.`);
+    }
+    if ((scenario === 'all' || scenario === 'limited-opus') && process.env.CHATTER_BROWSER_BINARY) {
         const browser = await captureBrowserOpus(process.env.CHATTER_BROWSER_BINARY);
         assert.equal(browser.frame[0], 0x10);
         assert.ok(browser.count > 0 && browser.decoded > 0);
         await runScenario(proxy.address().port, true, browser.frame, 'limited-opus');
         t.diagnostic(`Real Chromium captured ${browser.count} Opus frames; max length ${browser.maxLength} bytes, ${browser.decoded} decoded.`);
-    } else {
+    } else if (scenario === 'all' || scenario === 'limited-opus') {
         t.diagnostic('Set CHATTER_BROWSER_BINARY to test real-browser Opus capture through the size filter.');
+        if (scenario === 'limited-opus') throw new Error('A browser binary is required for the limited Opus scenario');
     }
 });

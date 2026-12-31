@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0-dev.1 (in development)
+
+- Prefer smaller Opus packets for MeshRelay account transmissions when the browser supports encoding; retain PCM for other browsers.
+- Stop reporting an active transmission when MeshRelay releases the floor unexpectedly.
+- Stop the microphone and ask for sign-in when an interrupted account session has no saved device credential; keep automatic reconnection for saved accounts and guests.
+- Exercise account audio against the stock MeshRelayServer 4.19.0 binary and a simulated size-sensitive network path.
+
 ## 0.3.0-beta.3
 
 - Offer a narrow MeshRelay guest WebSocket route during fresh installs and guided updates, plus a route-only repair option for existing installations.
