@@ -1281,6 +1281,18 @@ webSockets.on('connection', (webSocket, request) => {
         }
         if (notify && webSocket.readyState === 1) webSocket.send(JSON.stringify({ type: 'floor-released' }));
     };
+    const handleFloorIdle = (channel) => {
+        const lostGrantedFloor = floorGranted;
+        webSocket.send(JSON.stringify({ type: 'floor-state', channel, holder: '' }));
+        if (lostGrantedFloor) {
+            pttHeld = false;
+            floorGranted = false;
+            webSocket.send(JSON.stringify({
+                type: 'floor-error',
+                message: 'MeshRelay released the channel. Release push-to-talk and try again.'
+            }));
+        }
+    };
     const handleClientMessage = (commandRaw, commandIsBinary) => {
         if (webSocket.readyState !== 1) return;
         if (commandIsBinary) {
@@ -1511,7 +1523,7 @@ webSockets.on('connection', (webSocket, request) => {
                         return;
                     }
                     if (floor.type === 'floor-idle') {
-                        webSocket.send(JSON.stringify({ type: 'floor-state', channel: floor.channel, holder: '' }));
+                        handleFloorIdle(floor.channel);
                         return;
                     }
                     if (floor.type === 'floor-taken') {
@@ -1789,7 +1801,7 @@ webSockets.on('connection', (webSocket, request) => {
                         return;
                     }
                     if (floor.type === 'floor-idle') {
-                        webSocket.send(JSON.stringify({ type: 'floor-state', channel: floor.channel, holder: '' }));
+                        handleFloorIdle(floor.channel);
                         return;
                     }
                     if (floor.type === 'floor-taken') {

@@ -2,6 +2,7 @@
 import process from 'node:process';
 const CHANNELS = Buffer.from([0xf1]);
 const FLOOR_GRANTED = Buffer.from([0xf2]);
+const FLOOR_IDLE = Buffer.from([0xf3]);
 let activeCallsign = '';
 
 export async function authenticate() {
@@ -16,6 +17,7 @@ export async function authenticate() {
                 queueMicrotask(() => this.onPacket(FLOOR_GRANTED));
             } else if (packet.type === 'audio') {
                 process.stdout.write(`AUDIO-FORWARDED:${packet.codec}:${packet.audioData.length}\n`);
+                if (packet.audioData[0] === 1) queueMicrotask(() => this.onPacket(FLOOR_IDLE));
             }
         }
     };
@@ -30,6 +32,8 @@ export function createJoinPacket(callsign, channel) { return { type: 'join', cal
 export function parseAudioPacket() { return undefined; }
 export function parseChannelNames(packet) { return packet[0] === 0xf1 ? [{ id: 0, name: 'Test' }] : undefined; }
 export function parseFloorPacket(packet) {
-    return packet[0] === 0xf2 ? { type: 'floor-granted', channel: 0, username: activeCallsign, queuePosition: 0 } : undefined;
+    if (packet[0] === 0xf2) return { type: 'floor-granted', channel: 0, username: activeCallsign, queuePosition: 0 };
+    if (packet[0] === 0xf3) return { type: 'floor-idle', channel: 0 };
+    return undefined;
 }
 export function parseServerNotice() { return undefined; }

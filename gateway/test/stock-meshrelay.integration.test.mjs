@@ -13,6 +13,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { authenticate, createHeartbeatPacket, createJoinPacket, parseAudioPacket, parseChannelNames } from '../mrs1.mjs';
+import { captureBrowserOpus } from './fixtures/browser-opus-capture.mjs';
 
 const gatewayDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const wsDir = dirname(createRequire(import.meta.url).resolve('ws'));
@@ -134,9 +135,9 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
     await once(cloudtak, 'listening');
     const profilePort = cloudtak.address().port;
 
-    async function runScenario(targetPort, expectedDelivery) {
+    async function runScenario(targetPort, expectedDelivery, frame, name) {
         const gatewayPort = await freeTcpPort();
-        const dataDir = join(directory, `gateway-${targetPort}`);
+        const dataDir = join(directory, `gateway-${name}`);
         await mkdir(dataDir);
         const gateway = spawn(process.execPath, [join(testGateway, 'server.mjs')], {
             env: {
@@ -169,7 +170,6 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
         socket.send(JSON.stringify({ type: 'ptt-down' }));
         await waitFor(() => replies.some((reply) => reply.type === 'floor-granted'), 'floor grant');
         const before = receivedAudio.length;
-        const frame = Buffer.alloc(1281);
         const duration = expectedDelivery ? 800 : 4300;
         const end = Date.now() + duration;
         while (Date.now() < end) {
@@ -178,10 +178,12 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
         }
         if (expectedDelivery) {
             await waitFor(() => receivedAudio.length > before, 'receiving account PCM audio');
-            assert.equal(receivedAudio[before].audioData.length, 1280);
+            assert.deepEqual(receivedAudio[before].audioData, frame.subarray(1));
+            assert.equal(receivedAudio[before].codec, frame[0]);
         } else {
             assert.equal(receivedAudio.length, before, 'The deliberately dropped large datagrams must not be relayed');
             await waitFor(() => replies.some((reply) => reply.type === 'floor-state' && !reply.holder), 'dead-man floor release', 5000);
+            await waitFor(() => replies.some((reply) => reply.type === 'floor-error'), 'floor-loss notification', 5000);
         }
         socket.send(JSON.stringify({ type: 'ptt-up' }));
         socket.close();
@@ -190,7 +192,7 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
         await delay(100);
     }
 
-    await runScenario(relayPort, true);
+    await runScenario(relayPort, true, Buffer.alloc(1281), 'direct-pcm');
     let droppedLargeDatagrams = 0;
     let client;
     proxy = dgram.createSocket('udp4');
@@ -205,8 +207,17 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
     });
     proxy.bind(0, '127.0.0.1');
     await once(proxy, 'listening');
-    await runScenario(proxy.address().port, false);
+    await runScenario(proxy.address().port, false, Buffer.alloc(1281), 'limited-pcm');
     assert.ok(droppedLargeDatagrams > 0);
     assert.match(serverLog, /dead-man timeout/);
     t.diagnostic(`The test-only size filter dropped ${droppedLargeDatagrams} account audio datagrams.`);
+    if (process.env.CHATTER_BROWSER_BINARY) {
+        const browser = await captureBrowserOpus(process.env.CHATTER_BROWSER_BINARY);
+        assert.equal(browser.frame[0], 0x10);
+        assert.ok(browser.count > 0 && browser.decoded > 0);
+        await runScenario(proxy.address().port, true, browser.frame, 'limited-opus');
+        t.diagnostic(`Real Chromium captured ${browser.count} Opus frames; max length ${browser.maxLength} bytes, ${browser.decoded} decoded.`);
+    } else {
+        t.diagnostic('Set CHATTER_BROWSER_BINARY to test real-browser Opus capture through the size filter.');
+    }
 });

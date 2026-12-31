@@ -104,6 +104,16 @@ test('account audio reaches the MeshRelay transport only while the floor is held
     socket.send(pcmFrame);
     await until(() => output.includes('AUDIO-FORWARDED:0:1280'), 'forwarded account PCM frame');
 
+    const timeoutFrame = Buffer.from(pcmFrame);
+    timeoutFrame[1] = 1;
+    socket.send(timeoutFrame);
+    await until(() => replies.some((reply) => reply.type === 'floor-error'), 'notification that the floor was lost');
+    const afterIdle = output.split('AUDIO-FORWARDED:0:1280').length - 1;
+    socket.send(pcmFrame);
+    await sleep(40);
+    assert.equal(output.split('AUDIO-FORWARDED:0:1280').length - 1, afterIdle,
+        'Audio must stop when MeshRelay releases the floor');
+
     socket.send(JSON.stringify({ type: 'ptt-up' }));
     await until(() => replies.some((reply) => reply.type === 'floor-released'), 'floor release');
     const count = output.split('AUDIO-FORWARDED:0:1280').length - 1;

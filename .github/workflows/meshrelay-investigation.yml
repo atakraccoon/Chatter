@@ -30,6 +30,8 @@ jobs:
           CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
         run: |
           set -o pipefail
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
           node --test gateway/test/stock-meshrelay.integration.test.mjs 2>&1 | tee "$RUNNER_TEMP/audio-test.log" || {
             detail=$(tail -n 25 "$RUNNER_TEMP/audio-test.log" | tr '\n' ' ' | cut -c 1-3000)
             printf '::error title=MeshRelay integration test failed::%s\n' "$detail"
