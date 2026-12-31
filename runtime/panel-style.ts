@@ -104,7 +104,8 @@ export const panelStyle = `
         width: 100%;
         font-weight: 600;
     }
-    .chatter-mobile-app-panel {
+    .chatter-mobile-app-panel,
+    .chatter-mobile-web-panel {
         position: fixed;
         z-index: 1055;
         inset: calc(.5rem + env(safe-area-inset-top, 0px))

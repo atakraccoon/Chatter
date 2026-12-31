@@ -75,6 +75,15 @@ jobs:
           npm run test:runtime-bundle
           python3 scripts/package-upstream-codec-source.py .upstream/decoder .upstream/opus
           python3 scripts/package-runtime-guided.py
+      - name: Install browser layout test dependencies
+        run: |
+          npm ci --prefix gateway --ignore-scripts --no-audit --no-fund
+          npm ci --prefix runtime --ignore-scripts --no-audit --no-fund
+      - name: Test phone browser, desktop, and native panel layouts
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          node --test gateway/test/mobile-web-layout.integration.test.mjs
       - name: Install installer test dependency
         run: python3 -m pip install 'PyYAML==6.0.2'
       - name: Test guided installer

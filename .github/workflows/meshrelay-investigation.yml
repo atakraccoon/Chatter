@@ -3,7 +3,7 @@ name: MeshRelay account audio investigation
 on:
   push:
     branches:
-      - investigate/account-audio
+      - investigate/mobile-web-panel
 
 permissions:
   contents: read
@@ -28,6 +28,11 @@ jobs:
         run: |
           npm --prefix runtime run build:offline
           node runtime/verify-bundle.mjs
+      - name: Test phone browser, desktop, and native panel layouts
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          node --test gateway/test/mobile-web-layout.integration.test.mjs
       - name: Install the installer test dependency
         run: python3 -m pip install 'PyYAML==6.0.2'
       - name: Package the development installer
@@ -80,6 +85,10 @@ jobs:
         if: always()
         working-directory: CloudTAK/app
         run: npx eslint --config eslint.config.js ./plugins/Chatter/gateway/test/browser-opus.integration.test.mjs ./plugins/Chatter/gateway/test/fixtures/browser-opus-capture.mjs
+      - name: Lint panel layout test
+        if: always()
+        working-directory: CloudTAK/app
+        run: npx eslint --config eslint.config.js ./plugins/Chatter/gateway/test/mobile-web-layout.integration.test.mjs
       - name: Lint gateway forwarding tests
         if: always()
         working-directory: CloudTAK/app
@@ -185,10 +194,10 @@ jobs:
       - name: Upload the development candidate for review
         uses: actions/upload-artifact@v4
         with:
-          name: chatter-0.4.0-dev.1-candidate
+          name: chatter-0.4.0-dev.2-candidate
           path: |
-            runtime/dist/chatter-guided-0.4.0-dev.1.zip
-            runtime/dist/chatter-mobile-0.4.0-dev.1.tar.gz
+            runtime/dist/chatter-guided-0.4.0-dev.2.zip
+            runtime/dist/chatter-mobile-0.4.0-dev.2.tar.gz
             runtime/dist/Chatter-Quick-Start.pdf
             runtime/dist/opus-decoder-0.7.12-upstream-source.tar.gz
             runtime/dist/libopus-ddbe483-upstream-source.tar.gz

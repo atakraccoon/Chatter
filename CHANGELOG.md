@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0-dev.2 (in development)
+
+- Show the Chatter panel across the screen in a phone web browser, including landscape, instead of clipping it inside CloudTAK's desktop sidebar.
+- Preserve the desktop sidebar and native CloudTAK mobile app layouts.
+
 ## 0.4.0-dev.1 (in development)
 
 - Prefer smaller Opus packets for MeshRelay account transmissions when the browser supports encoding; retain PCM for other browsers.
