@@ -265,7 +265,10 @@ jobs:
         run: |
           export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
           test -n "$CHATTER_BROWSER_BINARY"
-          node --test gateway/test/stock-meshrelay.integration.test.mjs
+          for attempt in 1 2 3; do
+            echo "Stock Opus audio run $attempt"
+            node --test gateway/test/stock-meshrelay.integration.test.mjs || exit 1
+          done
 
   release-candidate:
     name: Verify candidate after all release checks
