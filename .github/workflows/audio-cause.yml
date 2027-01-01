@@ -98,3 +98,18 @@ jobs:
       - name: Failure phase - final test assertions
         if: failure() && steps.capture.outcome == 'failure'
         run: if grep -qxF 'test-assertions' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - profile cleanup enotempty
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-dir-enotempty' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - profile cleanup ebusy
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-dir-ebusy' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - profile cleanup eperm
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-dir-eperm' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - profile cleanup eacces
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-dir-eacces' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - profile cleanup other
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-dir-other' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi

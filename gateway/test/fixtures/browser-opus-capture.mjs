@@ -235,7 +235,16 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
         if (operationSuccessful) await recordPhase('cleanup-http');
         await new Promise((resolve) => app.close(resolve));
         if (operationSuccessful) await recordPhase('cleanup-directory');
-        await rm(directory, { recursive: true, force: true });
+        try {
+            await rm(directory, { recursive: true, force: true });
+        } catch (error) {
+            if (operationSuccessful) {
+                const allowedCodes = new Set(['ENOTEMPTY', 'EBUSY', 'EPERM', 'EACCES']);
+                const code = allowedCodes.has(error?.code) ? error.code.toLowerCase() : 'other';
+                await recordPhase(`cleanup-dir-${code}`);
+            }
+            throw error;
+        }
         if (operationSuccessful) await recordPhase('test-assertions');
     }
 }
