@@ -270,6 +270,52 @@ jobs:
             node --test gateway/test/stock-meshrelay.integration.test.mjs || exit 1
           done
 
+      - name: Diagnose server milestone
+        if: failure()
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: limited-opus
+          CHATTER_AUDIO_CHECKPOINT: server
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          node --test gateway/test/stock-meshrelay.integration.test.mjs
+      - name: Diagnose receiver milestone
+        if: failure()
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: limited-opus
+          CHATTER_AUDIO_CHECKPOINT: receiver
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          node --test gateway/test/stock-meshrelay.integration.test.mjs
+      - name: Diagnose browser milestone
+        if: failure()
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: limited-opus
+          CHATTER_AUDIO_CHECKPOINT: browser
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          node --test gateway/test/stock-meshrelay.integration.test.mjs
+      - name: Diagnose login milestone
+        if: failure()
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: limited-opus
+          CHATTER_AUDIO_CHECKPOINT: login
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          node --test gateway/test/stock-meshrelay.integration.test.mjs
+      - name: Diagnose floor milestone
+        if: failure()
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: limited-opus
+          CHATTER_AUDIO_CHECKPOINT: floor
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          node --test gateway/test/stock-meshrelay.integration.test.mjs
+
   release-candidate:
     name: Verify candidate after all release checks
     needs: [package-checks, runtime-bundle, official-plugin-builder, guided-update-docker, guest-proxy, cloudtak-compatibility, stock-meshrelay-419]

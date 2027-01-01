@@ -20,6 +20,7 @@ const gatewayDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const wsDir = dirname(createRequire(import.meta.url).resolve('ws'));
 const binary = process.env.CHATTER_MESHRELAY_BINARY;
 const scenario = process.env.CHATTER_AUDIO_SCENARIO || 'all';
+const checkpoint = process.env.CHATTER_AUDIO_CHECKPOINT || '';
 const delay = (ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 const origin = 'https://map.example.test';
 const token = 'test-cloudtak-session-token';
@@ -111,6 +112,7 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
     relay.stderr.on('data', (part) => { serverLog += part; });
     await waitFor(() => serverLog.includes('MeshRelay server listening on UDP port'), 'stock MeshRelay startup', 20000);
     assert.equal(relay.exitCode, null, serverLog);
+    if (scenario === 'limited-opus' && checkpoint === 'server') return;
 
     const receiverLogin = await authenticate({
         host: '127.0.0.1', port: relayPort, serverFingerprint: fingerprint,
@@ -127,6 +129,7 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
     await receiver.send(createJoinPacket('fixture-receiver', 0));
     await receiver.send(createHeartbeatPacket('fixture-receiver'));
     await waitFor(() => receiverJoined, 'receiver joining the test channel');
+    if (scenario === 'limited-opus' && checkpoint === 'receiver') return;
 
     cloudtak = createServer((request, response) => {
         if (request.url !== '/api/profile' || request.headers.authorization !== `Bearer ${token}`) return response.writeHead(401).end();
@@ -163,6 +166,7 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
         const { sessionId, deviceAvailable } = await login.json();
         assert.equal(deviceAvailable, false, 'Password login has no persistent device credential');
         assert.ok(sessionId);
+        if (scenario === 'limited-opus' && checkpoint === 'login') return;
         const socket = new WebSocket(`ws://127.0.0.1:${gatewayPort}/chatter/ws`, { origin });
         const replies = [];
         socket.on('message', (data, binaryMessage) => { if (!binaryMessage) replies.push(JSON.parse(data.toString())); });
@@ -171,6 +175,7 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
         await waitFor(() => replies.some((reply) => reply.type === 'channels'), 'sender joining the test channel');
         socket.send(JSON.stringify({ type: 'ptt-down' }));
         await waitFor(() => replies.some((reply) => reply.type === 'floor-granted'), 'floor grant');
+        if (scenario === 'limited-opus' && checkpoint === 'floor') return;
         const before = receivedAudio.length;
         const duration = expectedDelivery ? 800 : 4300;
         const end = Date.now() + duration;
@@ -222,6 +227,7 @@ test('account audio reaches stock MeshRelay and exposes a size-sensitive network
         const browser = await captureBrowserOpus(process.env.CHATTER_BROWSER_BINARY);
         assert.equal(browser.frame[0], 0x10);
         assert.ok(browser.count > 0 && browser.decoded > 0);
+        if (checkpoint === 'browser') return;
         await runScenario(proxy.address().port, true, browser.frame, 'limited-opus');
         t.diagnostic(`Real Chromium captured ${browser.count} Opus frames; max length ${browser.maxLength} bytes, ${browser.decoded} decoded.`);
     } else if (scenario === 'all' || scenario === 'limited-opus') {
