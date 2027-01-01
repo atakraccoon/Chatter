@@ -1,0 +1,66 @@
+name: Investigate browser audio reliability
+on:
+  push:
+    branches:
+      - investigate/audio-cause
+permissions:
+  contents: read
+jobs:
+  browser-audio:
+    name: Repeat browser audio capture without hiding failures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install test dependencies
+        run: npm ci --prefix gateway --ignore-scripts --no-audit --no-fund
+      - name: Repeat full Chromium audio capture
+        id: capture
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          export CHATTER_BROWSER_PHASE_FILE="$RUNNER_TEMP/chatter-audio-phase"
+          for attempt in $(seq 1 30); do
+            echo "Running browser capture attempt $attempt"
+            printf '%s\n' node-setup > "$CHATTER_BROWSER_PHASE_FILE"
+            node --test --test-name-pattern='a real browser captures' gateway/test/browser-opus.integration.test.mjs || exit 1
+          done
+      - name: Failure phase - node setup
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'node-setup' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - browser launch
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'browser-launch' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - page startup
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'page-start' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - audio engine creation
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'engine-create' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - audio frame capture
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'audio-frames' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - microphone frame timeout
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'frame-timeout' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - capture used PCM fallback
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'pcm-fallback' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - decoder capability
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'decoder-support' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - decoder unsupported
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'decoder-unsupported' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - audio decoding
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'decode' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - decode error
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'decode-error' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - final assertion or cleanup
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'complete' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi

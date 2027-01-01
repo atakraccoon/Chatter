@@ -1,11 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 
@@ -15,22 +16,26 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const opusPage = `<!doctype html><meta charset="utf-8"><title>Chatter audio fixture</title>
 <script type="module">
 import { PttAudioEngine } from '/ptt-audio.js';
+window.__chatterAudioPhase = 'engine-create';
 try {
   const frames = [];
   const engine = await PttAudioEngine.create('', {
     onAudioFrame: frame => frames.push(frame), onAudioPacketReceived() {}, onAudioActivity() {},
     onWarning: message => { window.__captureWarning = message; }
   }, '/worklet.js');
+  window.__chatterAudioPhase = 'audio-frames';
   engine.setCaptureEnabled(true);
   for (let attempt = 0; attempt < 100 && frames.length < 10; attempt++) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   engine.setCaptureEnabled(false);
   engine.close();
-  if (!frames.length) throw new Error('No microphone frames were produced');
-  if (frames.some(frame => frame[0] !== 0x10)) throw new Error('Account capture fell back to PCM');
+  if (!frames.length) { window.__chatterAudioPhase = 'frame-timeout'; throw new Error('No microphone frames were produced'); }
+  if (frames.some(frame => frame[0] !== 0x10)) { window.__chatterAudioPhase = 'pcm-fallback'; throw new Error('Account capture fell back to PCM'); }
+  window.__chatterAudioPhase = 'decoder-support';
   const supported = await AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: 16000, numberOfChannels: 1 });
-  if (!supported.supported) throw new Error('Browser cannot decode the test Opus stream');
+  if (!supported.supported) { window.__chatterAudioPhase = 'decoder-unsupported'; throw new Error('Browser cannot decode the test Opus stream'); }
+  window.__chatterAudioPhase = 'decode';
   let decoded = 0;
   let decodeError = '';
   const decoder = new AudioDecoder({ output: audio => { decoded++; audio.close(); }, error: error => { decodeError = String(error); } });
@@ -40,7 +45,8 @@ try {
   })));
   await decoder.flush();
   decoder.close();
-  if (decodeError || !decoded) throw new Error('Opus decode failed: ' + decodeError);
+  if (decodeError || !decoded) { window.__chatterAudioPhase = 'decode-error'; throw new Error('Opus decode failed: ' + decodeError); }
+  window.__chatterAudioPhase = 'complete';
   window.__chatterAudioResult = {
     count: frames.length, decoded, maxLength: Math.max(...frames.map(frame => frame.byteLength)),
     frame: btoa(String.fromCharCode(...frames[0])), warning: window.__captureWarning || ''
@@ -82,6 +88,15 @@ try {
 </script>`;
 
 export async function captureBrowserOpus(browserPath, sessionMode = false) {
+    const phaseFile = !sessionMode ? process.env.CHATTER_BROWSER_PHASE_FILE : undefined;
+    const allowedPhases = new Set(['page-start', 'engine-create', 'audio-frames', 'frame-timeout', 'pcm-fallback',
+        'decoder-support', 'decoder-unsupported', 'decode', 'decode-error', 'complete']);
+    let phase = 'node-setup';
+    const recordPhase = async (next) => {
+        if (phase === next) return;
+        phase = next;
+        if (phaseFile) await writeFile(phaseFile, phase + '\n');
+    };
     const directory = await mkdtemp(join(tmpdir(), 'chatter-real-browser-'));
     const transformed = {};
     const modules = sessionMode ? ['audio-output', 'ptt-audio', 'guest-audio', 'chatter-host', 'chatter-session']
@@ -139,6 +154,7 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
     let socket;
     let browserLog = '';
     try {
+        await recordPhase('browser-launch');
         browser = spawn(browserPath, [
             '--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu',
             '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
@@ -161,6 +177,7 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
         if (!target) throw new Error(`Chrome DevTools did not start: ${browserLog}`);
         socket = new WebSocket(target.webSocketDebuggerUrl);
         await once(socket, 'open');
+        await recordPhase('page-start');
         const waiting = new Map();
         let nextId = 0;
         socket.on('message', (raw) => {
@@ -178,7 +195,9 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
         });
         let result;
         for (let i = 0; i < 400; i += 1) {
-            result = (await evaluate('window.__chatterAudioResult')).result.value;
+            const observed = (await evaluate('({ phase: window.__chatterAudioPhase, result: window.__chatterAudioResult })')).result.value;
+            if (observed && allowedPhases.has(observed.phase)) await recordPhase(observed.phase);
+            result = observed?.result;
             if (result) break;
             if (browser.exitCode !== null) throw new Error(`Chrome exited during audio capture: ${browserLog}`);
             await delay(50);
@@ -189,6 +208,8 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
         if (result.maxLength >= 900) throw new Error(`Encoded Opus frame was too large: ${result.maxLength}`);
         return { ...result, frame: Buffer.from(result.frame, 'base64') };
     } finally {
+        // The diagnostics file contains only a predefined phase label, never logs or exception data.
+        if (phaseFile) await writeFile(phaseFile, phase + '\n');
         socket?.terminate();
         if (browser && browser.exitCode === null && browser.signalCode === null) {
             browser.kill('SIGTERM');
