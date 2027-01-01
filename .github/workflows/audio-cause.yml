@@ -64,3 +64,33 @@ jobs:
       - name: Failure phase - final assertion or cleanup
         if: failure() && steps.capture.outcome == 'failure'
         run: if grep -qxF 'complete' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - page result serialization
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'page-result' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - node result validation
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'node-validation' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - oversized encoded frame
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'oversized-frame' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - node frame conversion
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'node-conversion' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - cleanup socket
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-socket' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - cleanup browser process
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-browser' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - cleanup voice socket
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-voice' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - cleanup HTTP server
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-http' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - cleanup Chromium profile
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'cleanup-directory' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - final test assertions
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'test-assertions' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi

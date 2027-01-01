@@ -46,11 +46,12 @@ try {
   await decoder.flush();
   decoder.close();
   if (decodeError || !decoded) { window.__chatterAudioPhase = 'decode-error'; throw new Error('Opus decode failed: ' + decodeError); }
-  window.__chatterAudioPhase = 'complete';
+  window.__chatterAudioPhase = 'page-result';
   window.__chatterAudioResult = {
     count: frames.length, decoded, maxLength: Math.max(...frames.map(frame => frame.byteLength)),
     frame: btoa(String.fromCharCode(...frames[0])), warning: window.__captureWarning || ''
   };
+  window.__chatterAudioPhase = 'complete';
 } catch (error) { window.__chatterAudioResult = { error: String(error && error.stack || error) }; }
 </script>`;
 
@@ -90,7 +91,7 @@ try {
 export async function captureBrowserOpus(browserPath, sessionMode = false) {
     const phaseFile = !sessionMode ? process.env.CHATTER_BROWSER_PHASE_FILE : undefined;
     const allowedPhases = new Set(['page-start', 'engine-create', 'audio-frames', 'frame-timeout', 'pcm-fallback',
-        'decoder-support', 'decoder-unsupported', 'decode', 'decode-error', 'complete']);
+        'decoder-support', 'decoder-unsupported', 'decode', 'decode-error', 'page-result', 'complete']);
     let phase = 'node-setup';
     const recordPhase = async (next) => {
         if (phase === next) return;
@@ -153,6 +154,7 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
     let browser;
     let socket;
     let browserLog = '';
+    let operationSuccessful = false;
     try {
         await recordPhase('browser-launch');
         browser = spawn(browserPath, [
@@ -204,20 +206,36 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
         }
         if (!result) throw new Error(`Chrome did not finish the audio test: ${browserLog}`);
         if (result.error) throw new Error(result.error);
-        if (sessionMode) return result;
-        if (result.maxLength >= 900) throw new Error(`Encoded Opus frame was too large: ${result.maxLength}`);
-        return { ...result, frame: Buffer.from(result.frame, 'base64') };
+        await recordPhase('node-validation');
+        if (sessionMode) {
+            operationSuccessful = true;
+            return result;
+        }
+        if (result.maxLength >= 900) {
+            await recordPhase('oversized-frame');
+            throw new Error(`Encoded Opus frame was too large: ${result.maxLength}`);
+        }
+        await recordPhase('node-conversion');
+        const output = { ...result, frame: Buffer.from(result.frame, 'base64') };
+        operationSuccessful = true;
+        return output;
     } finally {
         // The diagnostics file contains only a predefined phase label, never logs or exception data.
         if (phaseFile) await writeFile(phaseFile, phase + '\n');
+        if (operationSuccessful) await recordPhase('cleanup-socket');
         socket?.terminate();
+        if (operationSuccessful) await recordPhase('cleanup-browser');
         if (browser && browser.exitCode === null && browser.signalCode === null) {
             browser.kill('SIGTERM');
             await once(browser, 'exit');
         }
+        if (operationSuccessful) await recordPhase('cleanup-voice');
         for (const client of voiceSockets.clients) client.terminate();
         voiceSockets.close();
+        if (operationSuccessful) await recordPhase('cleanup-http');
         await new Promise((resolve) => app.close(resolve));
+        if (operationSuccessful) await recordPhase('cleanup-directory');
         await rm(directory, { recursive: true, force: true });
+        if (operationSuccessful) await recordPhase('test-assertions');
     }
 }
