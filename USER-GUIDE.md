@@ -45,7 +45,9 @@ volume keys.
 The status at the top of Chatter reports **Voice connected** or **Voice
 disconnected** and whether Chatter's microphone is on. Microphone access is
 separate from a voice connection: after some interruptions Chatter can show
-that it is disconnected while its microphone remains on. Use **Turn off
+that it is disconnected while its microphone remains on. A password-only
+account session without a saved device stops the microphone and asks you to
+sign in again if its connection ends. Use **Turn off
 microphone** to stop Chatter's microphone access, or sign out when finished.
 
 In **Audio settings**, select an available microphone or output after enabling

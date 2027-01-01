@@ -29,9 +29,37 @@ type AudioDecoderConstructor = {
 
 type EncodedAudioChunkConstructor = new (init: { type: 'key'; timestamp: number; data: ArrayBuffer }) => object;
 
+type EncodedCaptureChunk = {
+    byteLength: number;
+    copyTo(destination: Uint8Array): void;
+};
+
+type AudioEncoderInstance = {
+    state: 'unconfigured' | 'configured' | 'closed';
+    configure(config: typeof OPUS_CAPTURE_CONFIG): void;
+    encode(data: object): void;
+    close(): void;
+};
+
+type AudioEncoderConstructor = {
+    new (init: { output(chunk: EncodedCaptureChunk): void; error(error: Error): void }): AudioEncoderInstance;
+    isConfigSupported(config: typeof OPUS_CAPTURE_CONFIG): Promise<{ supported: boolean }>;
+};
+
+type AudioDataConstructor = new (init: {
+    format: 'f32';
+    sampleRate: number;
+    numberOfFrames: number;
+    numberOfChannels: number;
+    timestamp: number;
+    data: Float32Array;
+}) => { close(): void };
+
 type WebCodecsWindow = Window & {
     AudioDecoder?: AudioDecoderConstructor;
     EncodedAudioChunk?: EncodedAudioChunkConstructor;
+    AudioEncoder?: AudioEncoderConstructor;
+    AudioData?: AudioDataConstructor;
 };
 
 type PttAudioCallbacks = {
@@ -52,13 +80,22 @@ const MESHRELAY_PCM = 0x00;
 const MESHRELAY_OPUS = 0x10;
 const MESHRELAY_SAMPLE_RATE = 32000;
 const MESHRELAY_FRAME_SAMPLES = 640;
+const OPUS_CAPTURE_RATE = 16000;
+const OPUS_CAPTURE_SAMPLES = 320;
+const OPUS_CAPTURE_CONFIG = {
+    codec: 'opus',
+    sampleRate: OPUS_CAPTURE_RATE,
+    numberOfChannels: 1,
+    bitrate: 24000,
+    opus: { frameDuration: 20000, complexity: 5 }
+};
 const WORKLET_URL = '/chatter/ptt-audio-worklet.js';
 
-function resampleMono(input: Float32Array, inputRate: number, length = MESHRELAY_FRAME_SAMPLES): Float32Array {
+function resampleMono(input: Float32Array, inputRate: number, length = MESHRELAY_FRAME_SAMPLES, outputRate = MESHRELAY_SAMPLE_RATE): Float32Array {
     const output = new Float32Array(length);
     if (input.length === 0 || inputRate <= 0) return output;
     for (let index = 0; index < output.length; index += 1) {
-        const position = index * inputRate / MESHRELAY_SAMPLE_RATE;
+        const position = index * inputRate / outputRate;
         const leftIndex = Math.min(Math.floor(position), input.length - 1);
         const rightIndex = Math.min(leftIndex + 1, input.length - 1);
         const fraction = Math.min(position - leftIndex, 1);
@@ -105,6 +142,18 @@ export class PttAudioEngine {
 
     private playbackMuted = false;
 
+    private captureEnabled = false;
+
+    private captureGeneration = 0;
+
+    private captureTimestamp = 0;
+
+    private captureEncoder: AudioEncoderInstance | undefined;
+
+    private captureEncoderType: AudioEncoderConstructor | undefined;
+
+    private captureAudioDataType: AudioDataConstructor | undefined;
+
     readonly deviceId: string;
 
     private constructor(
@@ -122,13 +171,8 @@ export class PttAudioEngine {
         this.output = new AudioOutputRouter(context, processor);
         this.deviceId = stream.getAudioTracks()[0]?.getSettings().deviceId || '';
         this.processor.port.onmessage = (event: MessageEvent<CaptureFrameMessage>) => {
-            if (event.data?.type !== 'capture-frame' || !(event.data.samples instanceof Float32Array)) return;
-            const samples = resampleMono(event.data.samples, event.data.sampleRate);
-            const pcm = floatToPcm16(samples);
-            const frame = new Uint8Array(pcm.length + 1);
-            frame[0] = MESHRELAY_PCM;
-            frame.set(pcm, 1);
-            this.callbacks.onAudioFrame(frame);
+            if (!this.captureEnabled || event.data?.type !== 'capture-frame' || !(event.data.samples instanceof Float32Array)) return;
+            this.sendCapturedAudio(event.data.samples, event.data.sampleRate);
         };
     }
 
@@ -186,7 +230,7 @@ export class PttAudioEngine {
             processor.connect(context.destination);
 
             const engine = new PttAudioEngine(context, stream, source, processor, callbacks);
-            await engine.configureOpusDecoder(opusFactory);
+            await Promise.all([engine.configureOpusDecoder(opusFactory), engine.configureOpusCapture()]);
             return engine;
         } catch (error) {
             stream?.getTracks().forEach((track) => track.stop());
@@ -233,7 +277,88 @@ export class PttAudioEngine {
         }
     }
 
+    private async configureOpusCapture(): Promise<void> {
+        const { AudioEncoder: Encoder, AudioData: AudioDataType } = window as WebCodecsWindow;
+        if (!Encoder || !AudioDataType) return;
+        try {
+            if (!(await Encoder.isConfigSupported(OPUS_CAPTURE_CONFIG)).supported) return;
+            this.captureEncoderType = Encoder;
+            this.captureAudioDataType = AudioDataType;
+        } catch {
+            // PCM remains available when the browser cannot encode Opus.
+        }
+    }
+
+    private closeCaptureEncoder(): void {
+        const encoder = this.captureEncoder;
+        this.captureEncoder = undefined;
+        if (encoder && encoder.state !== 'closed') {
+            try { encoder.close(); } catch { /* An encoder can close after an error. */ }
+        }
+    }
+
+    private disableOpusCapture(): void {
+        this.captureEncoderType = undefined;
+        this.captureAudioDataType = undefined;
+        this.closeCaptureEncoder();
+        this.callbacks.onWarning('The browser could not encode Opus. Chatter is using PCM audio.');
+    }
+
+    private sendCapturedAudio(samples: Float32Array, sampleRate: number): void {
+        const encoder = this.captureEncoder;
+        const AudioDataType = this.captureAudioDataType;
+        if (encoder?.state === 'configured' && AudioDataType) {
+            try {
+                const data = new AudioDataType({
+                    format: 'f32',
+                    sampleRate: OPUS_CAPTURE_RATE,
+                    numberOfFrames: OPUS_CAPTURE_SAMPLES,
+                    numberOfChannels: 1,
+                    timestamp: this.captureTimestamp,
+                    data: resampleMono(samples, sampleRate, OPUS_CAPTURE_SAMPLES, OPUS_CAPTURE_RATE)
+                });
+                this.captureTimestamp += 20000;
+                try { encoder.encode(data); } finally { data.close(); }
+                return;
+            } catch {
+                this.disableOpusCapture();
+            }
+        }
+        const pcm = floatToPcm16(resampleMono(samples, sampleRate));
+        const frame = new Uint8Array(pcm.length + 1);
+        frame[0] = MESHRELAY_PCM;
+        frame.set(pcm, 1);
+        this.callbacks.onAudioFrame(frame);
+    }
+
     setCaptureEnabled(enabled: boolean): void {
+        if (this.captureEnabled === enabled) return;
+        this.captureEnabled = enabled;
+        this.captureGeneration += 1;
+        this.closeCaptureEncoder();
+        if (enabled && this.captureEncoderType && this.captureAudioDataType) {
+            const generation = this.captureGeneration;
+            try {
+                const encoder = new this.captureEncoderType({
+                    output: (chunk) => {
+                        if (!this.captureEnabled || this.captureGeneration !== generation || this.captureEncoder !== encoder
+                            || chunk.byteLength < 1 || chunk.byteLength > 4000) return;
+                        const frame = new Uint8Array(chunk.byteLength + 1);
+                        frame[0] = MESHRELAY_OPUS;
+                        chunk.copyTo(frame.subarray(1));
+                        this.callbacks.onAudioFrame(frame);
+                    },
+                    error: () => {
+                        if (this.captureGeneration === generation && this.captureEncoder === encoder) this.disableOpusCapture();
+                    }
+                });
+                this.captureEncoder = encoder;
+                this.captureTimestamp = 0;
+                encoder.configure(OPUS_CAPTURE_CONFIG);
+            } catch {
+                this.disableOpusCapture();
+            }
+        }
         this.processor.port.postMessage({ type: 'capture', enabled });
     }
 

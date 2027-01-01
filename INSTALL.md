@@ -51,7 +51,7 @@ Copy both files to your VM using your normal file-transfer method. For example,
 replace `YOUR_SSH_HOST` with the SSH name or address you already use:
 
 ```sh
-scp ~/Downloads/chatter-guided-0.3.0-beta.3.zip ~/Downloads/SHA256SUMS \
+scp ~/Downloads/chatter-guided-0.5.0.zip ~/Downloads/SHA256SUMS \
   ubuntu@YOUR_SSH_HOST:~/
 ```
 
@@ -62,7 +62,7 @@ port 5001 on the destination host if you need to reach a service there. It is
 not required for the Chatter installer.
 
 ```sh
-scp -J jumpuser@203.0.113.10 ~/Downloads/chatter-guided-0.3.0-beta.3.zip \
+scp -J jumpuser@203.0.113.10 ~/Downloads/chatter-guided-0.5.0.zip \
   ~/Downloads/SHA256SUMS ubuntu@10.0.0.25:~/
 ssh -J jumpuser@203.0.113.10 -L 5001:127.0.0.1:5001 ubuntu@10.0.0.25
 ```
@@ -76,7 +76,7 @@ session open.
 
 ```sh
 cd ~
-CH_VERSION="0.3.0-beta.3"
+CH_VERSION="0.5.0"
 CH_ZIP="chatter-guided-${CH_VERSION}.zip"
 sha256sum "$CH_ZIP"
 cat SHA256SUMS

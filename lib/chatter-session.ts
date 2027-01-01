@@ -1524,6 +1524,7 @@ async function openGatewayConnection(
             if (channelToRestoreAfterCallsignChange === undefined) {
                 channelToRestoreAfterCallsignChange = currentChannel.value;
             }
+            const needsAccountSignIn = sessionResumeIntent.value.type === 'connect' && !deviceAvailable.value;
             authenticated.value = false;
             channels.value = [];
             currentChannel.value = undefined;
@@ -1531,6 +1532,23 @@ async function openGatewayConnection(
             pendingChannel.value = undefined;
             activeCallsign.value = '';
             guestMode.value = false;
+            if (needsAccountSignIn) {
+                // Password-only MeshRelay sessions do not contain a reusable
+                // device credential. Do not promise a retry that cannot run,
+                // or leave the microphone open while waiting for a sign-in.
+                sessionResumeIntent.value = undefined;
+                sessionResumeAttempt = 0;
+                audioEngine?.close();
+                guestAudioEngine?.close();
+                audioEngine = undefined;
+                guestAudioEngine = undefined;
+                microphoneEnabled.value = false;
+                microphones.value = [];
+                resetAudioOutput();
+                audioStatus.value = 'Microphone off. Enable audio after signing in again.';
+                status.value = 'Voice disconnected. Sign in with your MeshRelay account again.';
+                return;
+            }
             status.value = 'Voice connection paused. Chatter will reconnect when the browser is active and the network is available.';
             scheduleSessionResume();
             return;

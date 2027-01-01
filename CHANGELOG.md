@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- Show the Chatter panel across the screen in a phone web browser, including landscape, instead of clipping it inside CloudTAK's desktop sidebar.
+- Preserve the desktop sidebar and native CloudTAK mobile app layouts.
+- Prefer smaller Opus packets for MeshRelay account transmissions when the browser supports encoding; retain PCM for other browsers.
+- Stop reporting an active transmission when MeshRelay releases the floor unexpectedly.
+- Stop the microphone and ask for sign-in when an interrupted account session has no saved device credential; keep automatic reconnection for saved accounts and guests.
+- Exercise account audio against the stock MeshRelayServer 4.19.0 binary and a simulated size-sensitive network path.
+
+The packet-size simulation does not establish the cause of every network's
+transmission failure. See [security and compatibility notes](CODE_REVIEW.md)
+for device coverage and checks still outstanding.
+
 ## 0.3.0-beta.3
 
 - Offer a narrow MeshRelay guest WebSocket route during fresh installs and guided updates, plus a route-only repair option for existing installations.

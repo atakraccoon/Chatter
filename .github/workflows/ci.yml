@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - release/**
 
 permissions:
   contents: read
@@ -24,6 +25,8 @@ jobs:
 
       - name: Validate gateway lockfile
         run: npm ci --prefix gateway --ignore-scripts --no-audit --no-fund
+      - name: Audit gateway production dependencies
+        run: npm audit --prefix gateway --omit=dev --audit-level=high
 
       - name: Check JavaScript syntax
         run: |
@@ -75,6 +78,15 @@ jobs:
           npm run test:runtime-bundle
           python3 scripts/package-upstream-codec-source.py .upstream/decoder .upstream/opus
           python3 scripts/package-runtime-guided.py
+      - name: Install browser layout test dependencies
+        run: |
+          npm ci --prefix gateway --ignore-scripts --no-audit --no-fund
+          npm ci --prefix runtime --ignore-scripts --no-audit --no-fund
+      - name: Test phone browser, desktop, and native panel layouts
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          node --test gateway/test/mobile-web-layout.integration.test.mjs
       - name: Install installer test dependency
         run: python3 -m pip install 'PyYAML==6.0.2'
       - name: Test guided installer
@@ -82,7 +94,7 @@ jobs:
       - name: Upload development candidate
         uses: actions/upload-artifact@v7
         with:
-          name: chatter-runtime-candidate
+          name: chatter-build-output
           path: |
             runtime/dist/chatter-guided-*.zip
             runtime/dist/chatter-mobile-*.tar.gz
@@ -209,43 +221,69 @@ jobs:
       - name: Build CloudTAK with the build-time plugin
         run: npm run build --prefix CloudTAK/app
 
-  publish-beta-3:
-    name: Publish beta.3 downloads
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [package-checks, runtime-bundle, official-plugin-builder, guided-update-docker, guest-proxy, cloudtak-compatibility]
+  stock-meshrelay-419:
+    name: Stock MeshRelay 4.19 account audio
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/setup-node@v7
         with:
-          name: chatter-runtime-candidate
-          path: release-assets
-      - name: Publish this tested candidate once
-        env:
-          GH_TOKEN: ${{ github.token }}
+          node-version: 24
+      - name: Install the gateway's locked dependencies
+        run: npm ci --prefix gateway --ignore-scripts --no-audit --no-fund
+      - name: Download the verified upstream MeshRelay server
         run: |
-          set -euo pipefail
-          version=$(node -p "require('./runtime/package.json').version")
-          if [ "$version" != '0.3.0-beta.3' ]; then
-            echo 'This one-time job only publishes beta.3.'
-            exit 0
-          fi
-          cd release-assets
-          sha256sum -c SHA256SUMS
-          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release v$version already exists; no published assets will be replaced."
-            exit 0
-          fi
-          cat > "$RUNNER_TEMP/chatter-release-notes.txt" <<'EOF'
-          This beta adds an optional guided InfraTAK Caddy route for MeshRelay guest WebSockets, including a route-only option for existing installations. The quick start and administration guides now cover jump hosts, MeshRelay connection details, and guest troubleshooting.
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/ptt-server" https://github.com/RyanR3/MeshRelayServer/releases/download/v4.19.0/ptt-server-linux
+          printf '%s  %s\n' 'eea02f0aa3257d7a87d9dbef4a0815ddf45d3ff263c38f809c2163be01c459f7' "$RUNNER_TEMP/ptt-server" | sha256sum -c
+          chmod 755 "$RUNNER_TEMP/ptt-server"
+      - name: Confirm ordinary PCM works with the stock server
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: direct-pcm
+        run: |
+          node --test gateway/test/stock-meshrelay.integration.test.mjs
+      - name: Confirm large packet loss releases the floor safely
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: limited-pcm
+        run: node --test gateway/test/stock-meshrelay.integration.test.mjs
+      - name: Confirm Chromium can capture and decode account Opus
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          node --test --test-name-pattern='a real browser captures' gateway/test/browser-opus.integration.test.mjs
+      - name: Confirm microphone activation preserves the account connection
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          node --test --test-name-pattern='password account stays connected' gateway/test/browser-opus.integration.test.mjs
+      - name: Confirm small Opus packets reach the stock server
+        env:
+          CHATTER_MESHRELAY_BINARY: ${{ runner.temp }}/ptt-server
+          CHATTER_AUDIO_SCENARIO: limited-opus
+        run: |
+          export CHATTER_BROWSER_BINARY="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHATTER_BROWSER_BINARY"
+          node --test gateway/test/stock-meshrelay.integration.test.mjs
 
-          Download the guided ZIP and SHA256SUMS, verify the ZIP, and follow INSTALL.md. The matching CloudTAK plugin is included in the ZIP. Existing guided installations can use the installer to update or configure only the guest route. The guest route is optional and requires explicit approval.
-
-          Fresh installs, updates, and two-way audio on stock iOS and Android apps remain under testing. Test the intended devices and both directions of audio before relying on this beta. See the README and included security and compatibility notes.
-          EOF
-          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Chatter $version" --prerelease --notes-file "$RUNNER_TEMP/chatter-release-notes.txt" \
-            chatter-guided-*.zip chatter-mobile-*.tar.gz Chatter-Quick-Start.pdf SHA256SUMS \
-            opus-decoder-*-upstream-source.tar.gz libopus-*-upstream-source.tar.gz
+  release-candidate:
+    name: Verify candidate after all release checks
+    needs: [package-checks, runtime-bundle, official-plugin-builder, guided-update-docker, guest-proxy, cloudtak-compatibility, stock-meshrelay-419]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the checked build
+        uses: actions/download-artifact@v7
+        with:
+          name: chatter-build-output
+          path: release-assets
+      - name: Check release file checksums
+        working-directory: release-assets
+        run: sha256sum -c SHA256SUMS
+      - name: Upload the checked candidate for review
+        uses: actions/upload-artifact@v7
+        with:
+          name: chatter-release-candidate
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 14

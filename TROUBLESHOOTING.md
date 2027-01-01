@@ -178,6 +178,18 @@ The top of the panel reports connection and microphone status separately. If
 disconnected while the microphone remains on, choose **Turn off microphone**
 or sign out of Chatter. See the [user guide](USER-GUIDE.md).
 
+If MeshRelay releases the channel while PTT is held, Chatter stops capture and
+clears the transmitting indicator. A floor grant alone does not establish that
+voice reached the server. If this repeats, an administrator should check the
+gateway-to-MeshRelay connection and server logs. Account voice uses Opus when
+the browser can encode it; on other browsers it falls back to larger PCM
+packets, which can be affected by a size-limited network path.
+
+Some MeshRelay password sign-ins provide only a temporary session, rather than
+a saved device credential. If that session disconnects, Chatter stops the
+microphone and asks the user to sign in again. Guests and saved-device sessions
+can retry automatically when the browser is active and connectivity returns.
+
 ## Update stopped or recovery is offered
 
 The updater only handles its own recognized guided installation. It stops if

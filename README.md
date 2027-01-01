@@ -5,10 +5,12 @@ a runtime plugin uploaded to CloudTAK and a small gateway installed alongside
 your server. The same plugin is intended for CloudTAK on the web and in the
 stock iOS and Android apps.
 
-**Status: beta.** CloudTAK 14.10.0 is the development baseline. Fresh
-installations, updates, and two-way audio on the stock iOS and Android apps
-are still being tested; compatibility is not fully verified. Chatter has not
-had an independent security audit. See [security and compatibility notes](CODE_REVIEW.md).
+**Status: active development.** CloudTAK 14.10.0 is the development baseline.
+Earlier versions have been used on desktop web, Android, and iPadOS, but the
+0.5.0 build has not been fully validated across devices or networks. iPhone
+has not been tested, and a previously reported account-transmit issue remains
+unconfirmed on its original server. Chatter has not had an independent
+security audit. See [security and compatibility notes](CODE_REVIEW.md).
 
 ## Start here
 

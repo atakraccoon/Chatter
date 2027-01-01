@@ -1,11 +1,36 @@
 # Security and compatibility notes
 
-Chatter 0.3.0-beta.3 is a beta, not an independently audited or fully validated
-release. Automated tests cover package checks, the CloudTAK 14.10 build, gateway
-behavior with simulated services, and a Docker-based guided update and recovery.
-Clean-server installation, live gateway updates, and two-way audio in the stock
-iOS and Android apps are still being tested. A passing local health check does
-not establish that sign-in, channel access, or voice works end to end.
+Chatter 0.5.0 is in active development and has not been independently audited
+or fully validated across devices and network configurations. A passing local
+health check does not establish that sign-in, channel access, or voice works
+end to end.
+
+## What has and has not been checked
+
+- Earlier development versions were used for an InfraTAK fresh installation,
+  a guided gateway update, guest events, desktop web, Android, and iPadOS.
+  A guest WebSocket reverse-proxy route had to be added during the fresh install.
+  These earlier results do not by themselves verify every path in 0.5.0.
+- Automated checks on the 0.4.0-dev.2 candidate covered the CloudTAK 14.10
+  build, a stock MeshRelayServer 4.19 binary, Chromium-produced Opus audio,
+  and phone browser layouts in a simulated CloudTAK shell. They are not a
+  substitute for an end-to-end test on a physical device.
+- A MeshRelay account previously received audio but could not transmit to an
+  Android MeshRelay client on one installation. Account sign-in subsequently
+  worked, but account transmit to that client has not been confirmed with the
+  final 0.5.0 build. A simulation showed that dropping large UDP packets can
+  cause similar symptoms; it did not establish that installation's cause.
+- The updated phone web panel has not been confirmed on a physical phone with
+  the final build. An actual iPhone has not been tested. iPadOS results are not
+  an iPhone compatibility claim.
+- The earlier report of a disconnect while enabling account audio was not
+  reproduced in a controlled test; its underlying cause remains unconfirmed.
+  For a password-only session with no saved device credential, Chatter now
+  stops the microphone and requests sign-in after a disconnect.
+- In browsers without a supported Opus encoder, account audio falls back to
+  larger PCM packets, which can still be affected by a size-sensitive path.
+  Screen-off receive, background audio, and Bluetooth hardware PTT are not
+  established capabilities.
 
 ## Access and privacy
 

@@ -8,27 +8,25 @@ limitations are described in [security and compatibility notes](CODE_REVIEW.md).
 ## Version numbers
 
 Chatter uses Semantic Versioning: `MAJOR.MINOR.PATCH`. The GitHub tag adds a
-`v` (for example, `v0.4.0-beta.1`); the version inside files and packages
+`v` (for example, `v0.5.0`); the version inside files and packages
 does not.
 
-- During the beta, use a prerelease suffix, such as `0.4.0-beta.1`, then
-  `0.4.0-beta.2` for the next build in that release cycle. Start a new minor
-  version, such as `0.5.0-beta.1`, when beginning a meaningful new feature
-  cycle. While the major version is zero, compatibility can still change.
-- If preparing the first stable release, use release candidates such as
-  `1.0.0-rc.1` when appropriate. Publish `1.0.0` without a prerelease suffix
-  only when the maintainers decide it is ready for general use.
-- After stable `1.0.0`, use patch versions for compatible fixes, minor versions
-  for backward-compatible features, and major versions for breaking changes.
-  New prereleases can use suffixes such as `1.1.0-beta.1` or `2.0.0-rc.1`.
+- Use a patch increment for a backward-compatible bug fix: for example,
+  `0.5.0` → `0.5.1`. Bug-fix releases do not use prerelease suffixes.
+- Use a minor increment for new features, such as `0.5.1` → `0.6.0`.
+  Feature previews may use an optional suffix such as `0.6.0-beta.1`.
+- While the major version is zero, SemVer treats the public interface as
+  unstable. Chatter still aims to make patch releases backward-compatible;
+  describe any incompatible changes and upgrade steps clearly.
+- `1.0.0` is reserved for when maintainers consider the public interface
+  stable. After that, use major versions for incompatible public changes.
 
-The next feature cycle can start at `0.4.0-beta.1`; a fix to the existing
-cycle can instead be `0.3.0-beta.4`. These are conventions, not a promise to
-release a particular version. Keep the plugin, gateway installer, lockfile,
-download names, documentation, and release tag in sync. Mark beta and release
-candidate downloads as prereleases on GitHub. Before a stable release, remove
-beta-only labels where appropriate and review the publication workflow; the
-current automated publishing job is specifically limited to beta.3.
+Keep the plugin, gateway installer, lockfile, download names, documentation,
+and release tag in sync. GitHub's prerelease checkbox is separate from the
+version string: selecting it does not add a suffix, and version-aware tools
+still interpret `0.5.0` as a normal SemVer release. If marking the GitHub
+release as a prerelease, link to its tag or the releases list rather than
+assuming GitHub's latest-release endpoint will select it.
 
 Existing published tags and downloads retain their original version numbers.
 
@@ -63,7 +61,8 @@ A release includes:
   included in the guided ZIP.
 
 Create a GitHub release and tag for the reviewed commit, attach those files,
-and explain the verified platforms and known limitations. Mark beta releases
-as pre-releases. Preserve published tags and assets: if a file needs different
+and explain the verified platforms and known limitations. If appropriate,
+mark the GitHub release as a prerelease without changing the version string.
+Preserve published tags and assets: if a file needs different
 bytes, create a new version and matching checksums instead of replacing it.
 A GitHub release does not automatically create a TAK Portal Marketplace listing.
