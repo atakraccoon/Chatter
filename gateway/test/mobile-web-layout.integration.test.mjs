@@ -243,6 +243,7 @@ test('runtime panel stays usable in a phone browser and preserves desktop and ap
             await once(browser, 'exit');
         }
         await new Promise((resolve) => app.close(resolve));
-        await rm(directory, { recursive: true, force: true });
+        // Chromium subprocesses may briefly keep writing after browser exit.
+        await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
 });

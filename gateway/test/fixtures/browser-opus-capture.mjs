@@ -197,6 +197,9 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
         for (const client of voiceSockets.clients) client.terminate();
         voiceSockets.close();
         await new Promise((resolve) => app.close(resolve));
-        await rm(directory, { recursive: true, force: true });
+        // Chromium subprocesses can briefly keep writing after the browser
+        // exits. Retry Node's transient removal errors; still fail on errors
+        // that persist past the bounded retry window.
+        await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
 }
