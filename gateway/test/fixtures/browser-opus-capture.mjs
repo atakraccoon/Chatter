@@ -154,6 +154,8 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
     let browser;
     let socket;
     let browserLog = '';
+    let spawnError;
+    let portInUse = false;
     let operationSuccessful = false;
     try {
         await recordPhase('browser-launch');
@@ -164,21 +166,45 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
             `--user-data-dir=${directory}`, `--remote-debugging-port=${debugPort}`,
             `http://127.0.0.1:${app.address().port}/`
         ], { stdio: ['ignore', 'ignore', 'pipe'] });
-        browser.stderr.on('data', (part) => { browserLog += part; });
+        browser.once('error', (error) => { spawnError = error; });
+        browser.stderr.on('data', (part) => {
+            browserLog += part;
+            if (/address already in use|EADDRINUSE/i.test(browserLog)) portInUse = true;
+        });
         let target;
+        await recordPhase('devtools-poll');
         for (let i = 0; i < 300; i += 1) {
             try {
                 const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
                 const targets = await response.json();
-                target = targets.find((item) => item.type === 'page' && item.webSocketDebuggerUrl);
+                target = targets.find((item) => item.type === 'page' && item.webSocketDebuggerUrl
+                    && item.url?.startsWith(`http://127.0.0.1:${app.address().port}/`));
                 if (target) break;
             } catch { /* Chrome is still starting. */ }
-            if (browser.exitCode !== null) throw new Error(`Chrome exited before starting: ${browserLog}`);
+            if (spawnError) {
+                const allowedCodes = new Set(['ENOENT', 'EACCES', 'EAGAIN', 'EMFILE', 'ENFILE']);
+                const code = allowedCodes.has(spawnError.code) ? spawnError.code.toLowerCase() : 'other';
+                await recordPhase(`spawn-${code}`);
+                throw spawnError;
+            }
+            if (browser.exitCode !== null || browser.signalCode !== null) {
+                await recordPhase(portInUse ? 'debug-port-busy' : 'browser-exited');
+                throw new Error(`Chrome exited before starting: ${browserLog}`);
+            }
             await delay(50);
         }
-        if (!target) throw new Error(`Chrome DevTools did not start: ${browserLog}`);
+        if (!target) {
+            await recordPhase(portInUse ? 'debug-port-busy' : 'devtools-timeout');
+            throw new Error(`Chrome DevTools did not start: ${browserLog}`);
+        }
+        await recordPhase('devtools-websocket');
         socket = new WebSocket(target.webSocketDebuggerUrl);
-        await once(socket, 'open');
+        try {
+            await once(socket, 'open');
+        } catch (error) {
+            await recordPhase('devtools-websocket-error');
+            throw error;
+        }
         await recordPhase('page-start');
         const waiting = new Map();
         let nextId = 0;
@@ -225,7 +251,7 @@ export async function captureBrowserOpus(browserPath, sessionMode = false) {
         if (operationSuccessful) await recordPhase('cleanup-socket');
         socket?.terminate();
         if (operationSuccessful) await recordPhase('cleanup-browser');
-        if (browser && browser.exitCode === null && browser.signalCode === null) {
+        if (browser?.pid && browser.exitCode === null && browser.signalCode === null) {
             browser.kill('SIGTERM');
             await once(browser, 'exit');
         }

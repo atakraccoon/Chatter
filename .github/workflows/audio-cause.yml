@@ -38,6 +38,42 @@ jobs:
       - name: Failure phase - browser launch
         if: failure() && steps.capture.outcome == 'failure'
         run: if grep -qxF 'browser-launch' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - Chromium process exited
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'browser-exited' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - DevTools port already in use
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'debug-port-busy' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - DevTools discovery polling
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'devtools-poll' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - DevTools discovery timeout
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'devtools-timeout' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - DevTools websocket opening
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'devtools-websocket' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - DevTools websocket error
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'devtools-websocket-error' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - spawn ENOENT
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'spawn-enoent' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - spawn EACCES
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'spawn-eacces' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - spawn EAGAIN
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'spawn-eagain' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - spawn EMFILE
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'spawn-emfile' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - spawn ENFILE
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'spawn-enfile' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
+      - name: Failure phase - spawn other
+        if: failure() && steps.capture.outcome == 'failure'
+        run: if grep -qxF 'spawn-other' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
       - name: Failure phase - page startup
         if: failure() && steps.capture.outcome == 'failure'
         run: if grep -qxF 'page-start' "$RUNNER_TEMP/chatter-audio-phase"; then exit 1; fi
