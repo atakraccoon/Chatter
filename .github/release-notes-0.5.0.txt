@@ -1,0 +1,28 @@
+Chatter brings MeshRelay push-to-talk voice into CloudTAK.
+
+## What's new
+
+- Phone web browsers show the Chatter panel across the screen, with the desktop sidebar and native-app layouts retained.
+- MeshRelay account voice prefers smaller Opus packets where the browser supports encoding, with PCM fallback where it does not.
+- When MeshRelay releases a held channel, Chatter stops capture and clears the transmitting state.
+- If a password-only session disconnects without a saved device credential, Chatter stops the microphone and asks the user to sign in again.
+- Guided installation can configure the narrow InfraTAK guest WebSocket route, subject to administrator approval.
+
+## Install or update
+
+Download chatter-guided-0.5.0.zip and SHA256SUMS. Follow the [installation and update guide](https://github.com/atakraccoon/Chatter/blob/v0.5.0/INSTALL.md). The ZIP includes the matching CloudTAK plugin and third-party codec source archives.
+
+When updating the CloudTAK plugin, remove the old Chatter plugin record before uploading the new chatter-mobile-0.5.0.tar.gz; uploading over the existing record can leave old code running. Keep the gateway data volumes. The guided updater copies existing data and retains the previous volume.
+
+## Compatibility and known limits
+
+- CloudTAK 14.10.0 is the development baseline. Automated checks include the stock MeshRelayServer 4.19.0 binary and simulated Chromium and network scenarios.
+- Earlier builds were exercised on desktop web, Android and iPadOS. An actual iPhone and all 0.5.0 device combinations have not been verified.
+- On one installation, Chatter previously received account audio but could not transmit to an Android MeshRelay client. Account sign-in later worked, but transmission on that installation has not been confirmed with the final build. The packet-size simulation did not establish its cause.
+- The previous account disconnect when enabling audio was not reproduced in a controlled test; its cause remains unknown. Browsers without an Opus encoder fall back to larger PCM packets.
+- Organization/Authentik sign-in is not offered in the Chatter interface. Guest events and MeshRelay username/password sign-in remain available when configured.
+- Screen-off listening, background receive audio and Bluetooth hardware PTT are not established capabilities. Chatter has not had an independent security audit.
+
+See the [security and compatibility notes](https://github.com/atakraccoon/Chatter/blob/v0.5.0/CODE_REVIEW.md), [troubleshooting guide](https://github.com/atakraccoon/Chatter/blob/v0.5.0/TROUBLESHOOTING.md), and [third-party notices](https://github.com/atakraccoon/Chatter/blob/v0.5.0/THIRD-PARTY-NOTICES.md).
+
+Chatter is licensed under AGPL-3.0-only. Checksums detect corruption but are not signatures.

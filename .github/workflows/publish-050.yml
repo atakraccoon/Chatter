@@ -1,0 +1,104 @@
+name: Publish Chatter 0.5.0
+
+on:
+  push:
+    branches:
+      - publish/v0.5.0
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EXPECTED_COMMIT: e9c4d64ccc44abc9154ceae8a1966dc9c014de65
+      CHECKED_RUN: '53081962579'
+    steps:
+      - name: Check out publishing instructions
+        uses: actions/checkout@v7
+      - name: Verify current main and successful release checks
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/branches/main" --jq '.commit.sha')" = "$EXPECTED_COMMIT"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$CHECKED_RUN" --jq '.head_sha')" = "$EXPECTED_COMMIT"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$CHECKED_RUN" --jq '.status + ":" + .conclusion')" = "completed:success"
+          if gh release view v0.5.0 >/dev/null 2>&1; then
+            echo 'The v0.5.0 release already exists; refusing to replace it.'
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/v0.5.0" >/dev/null 2>&1; then
+            echo 'The v0.5.0 tag already exists; refusing to move it.'
+            exit 1
+          fi
+      - name: Download the fully checked release candidate
+        uses: actions/download-artifact@v7
+        with:
+          name: chatter-release-candidate
+          run-id: ${{ env.CHECKED_RUN }}
+          github-token: ${{ github.token }}
+          path: release-assets
+      - name: Verify checksums and installer contents
+        working-directory: release-assets
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import hashlib, json, pathlib, tarfile, zipfile
+          root = pathlib.Path('.')
+          expected = {
+              'chatter-guided-0.5.0.zip', 'chatter-mobile-0.5.0.tar.gz',
+              'Chatter-Quick-Start.pdf', 'SHA256SUMS',
+              'opus-decoder-0.7.12-upstream-source.tar.gz',
+              'libopus-ddbe483-upstream-source.tar.gz',
+          }
+          missing = expected - {p.name for p in root.iterdir() if p.is_file()}
+          if missing:
+              raise SystemExit('Release candidate is missing required assets: ' + ', '.join(sorted(missing)))
+          plugin = root / 'chatter-mobile-0.5.0.tar.gz'
+          with tarfile.open(plugin, 'r:gz') as tar:
+              manifest = json.load(tar.extractfile('manifest.json'))
+          if manifest.get('version') != '0.5.0':
+              raise SystemExit('Plugin manifest has an unexpected version')
+          with zipfile.ZipFile(root / 'chatter-guided-0.5.0.zip') as archive:
+              prefix = 'chatter-guided-0.5.0/'
+              required = [
+                  prefix + 'install.py',
+                  prefix + 'upstream-source/opus-decoder-0.7.12-upstream-source.tar.gz',
+                  prefix + 'upstream-source/libopus-ddbe483-upstream-source.tar.gz',
+              ]
+              if any(name not in archive.namelist() for name in required):
+                  raise SystemExit('Guided ZIP is missing installer or pinned codec sources')
+              embedded = archive.read(prefix + plugin.name)
+              if hashlib.sha256(embedded).digest() != hashlib.sha256(plugin.read_bytes()).digest():
+                  raise SystemExit('Plugin in the guided ZIP does not match the separate plugin')
+          print('Release assets, embedded plugin, version and codec sources verified.')
+          PY
+      - name: Create draft release with checked assets
+        run: |
+          set -euo pipefail
+          gh release create v0.5.0 --draft --target "$EXPECTED_COMMIT" \
+            --title "Chatter 0.5.0" --notes-file .github/release-notes-0.5.0.txt \
+            release-assets/chatter-guided-0.5.0.zip \
+            release-assets/chatter-mobile-0.5.0.tar.gz \
+            release-assets/Chatter-Quick-Start.pdf \
+            release-assets/SHA256SUMS \
+            release-assets/opus-decoder-0.7.12-upstream-source.tar.gz \
+            release-assets/libopus-ddbe483-upstream-source.tar.gz
+      - name: Verify uploaded draft assets
+        run: |
+          set -euo pipefail
+          mkdir -p uploaded-assets
+          gh release download v0.5.0 --dir uploaded-assets
+          cd uploaded-assets
+          sha256sum -c SHA256SUMS
+      - name: Publish the verified release
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/branches/main" --jq '.commit.sha')" = "$EXPECTED_COMMIT"
+          gh release edit v0.5.0 --draft=false --latest
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/v0.5.0" --jq '.object.sha')" = "$EXPECTED_COMMIT"
